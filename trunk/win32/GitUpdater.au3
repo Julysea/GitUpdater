@@ -28,7 +28,8 @@
 ;   include\log.au3        logging, error dialogs and exit helpers
 ;   include\helpers.au3    path, folder and process helpers
 ;   include\config.au3     gitupdater.ini load/save
-;   include\http.au3       WinHttp GET client
+;   include\net.au3        libcurl GET/download, proxy handling
+;   include\http.au3       HTTP client wrapper (headers, token, logging)
 ;   include\json.au3       minimal JSON reading helpers
 ;   include\gitsource.au3   repository URL, provider detection and release info
 ;   include\assets.au3     release asset name matching
@@ -56,6 +57,7 @@
 #include "include\log.au3"
 #include "include\helpers.au3"
 #include "include\config.au3"
+#include "include\net.au3"
 #include "include\http.au3"
 #include "include\json.au3"
 #include "include\gitsource.au3"
@@ -82,6 +84,9 @@ Global $g_apiToken = ''
 Global $g_userAgent = 'GitUpdater/1.0'
 Global $g_downloadRetries = 2
 Global $g_suppressErrors = 'no'
+Global $g_proxyMode = 'system'
+Global $g_proxyServer = ''
+Global $g_proxyBypass = ''
 
 ; Runtime state
 Global $g_lang = 'en'
@@ -97,6 +102,8 @@ Global $g_statusCompleteValue = 0
 Global $g_statusCloseButton = 0
 Global $g_didProcess = False
 Global $g_updateApproved = False
+Global $g_downloadLastPercent = -1
+Global $g_downloadCanceled = False
 
 ; Translations
 Global $g_tOKButton = '&Ok'
@@ -114,9 +121,6 @@ Global $g_tStatusChangelogLabel = 'Release notes'
 Global $g_tUpdateCompleteLabel = 'Update complete'
 Global $g_tDownloadCompleteLabel = 'Download complete'
 Global $g_tColon = ': '
-
-; Keep COM errors from opening a dialog. HttpGet handles HTTP failures itself.
-Global $g_comError = ObjEvent('AutoIt.Error', 'ComErrorHandler')
 
 Main()
 Exit
@@ -231,28 +235,33 @@ Func Main()
 		EndIf
 	EndIf
 
-	$json = FetchRelease()
-	If @error Then
-		; When there's a network error, open settings window instead of just showing error
-		Local $errCode = @error
-		Local $httpStatus = @extended
-		Local $errorMsg = T('Could not read release information:', '无法获取 Release 信息：') & @CRLF & $g_softwareUrl
+	; Read the release. On failure show the error, let the user fix the
+	; configuration and retry; only Cancel/close exits. Exiting silently after
+	; the settings window would leave the user without any feedback.
+	Local $errCode = 0
+	Local $httpStatus = 0
+	Local $errorMsg = ''
+	While True
+		$json = FetchRelease()
+		If Not @error Then ExitLoop
+
+		$errCode = @error
+		$httpStatus = @extended
+		$errorMsg = T('Could not read release information:', '无法获取 Release 信息：') & @CRLF & $g_softwareUrl
 		If $httpStatus > 0 Then
 			$errorMsg &= @CRLF & @CRLF & T('HTTP Status: ', 'HTTP 状态：') & $httpStatus
+		ElseIf $g_netLastError <> '' Then
+			$errorMsg &= @CRLF & @CRLF & T('Reason: ', '原因：') & $g_netLastError
 		EndIf
 
-		; Show error message
 		MsgBox($MB_ICONERROR, 'GitUpdater', $errorMsg)
 
-		; Open settings window
 		If ShowSettings() <> 'ok' Then
 			LogW('Settings canceled after error')
 			CancelExit()
-		Else
-			LogW('Settings opened after error, exiting')
-			okExit()
 		EndIf
-	EndIf
+		LogW('Settings changed after error, retrying: ' & $g_softwareUrl)
+	WEnd
 
 	$tag = JsonGetString($json, 'tag_name')
 	$releaseName = JsonGetString($json, 'name')

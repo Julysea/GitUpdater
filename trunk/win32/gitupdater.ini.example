@@ -38,6 +38,17 @@ SoftwareUrl=
 AssetFile=
 UserAgent=GitUpdater/1.0
 DownloadRetries=2
+; Proxy: system follows the Windows/IE proxy settings (Clash, v2rayN, ...),
+; manual uses ProxyServer, none connects directly. In the settings window the
+; "Use a custom proxy" checkbox maps to manual / system.
+; ProxyServer is detected from its scheme: http://127.0.0.1:7890,
+; https://..., socks5://127.0.0.1:1080 or socks5h://127.0.0.1:1080
+; (socks5h lets the proxy resolve DNS). A bare host:port means HTTP.
+ProxyMode=system
+ProxyServer=
+; Hosts that skip the proxy, separated by ';' or ',', e.g.
+; ProxyBypass=localhost;127.0.0.1;*.local
+ProxyBypass=
 
 [Extract]
 StripRootFolder=yes

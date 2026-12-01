@@ -12,6 +12,10 @@ Func LoadSettings()
 	$g_userAgent = IniRead($g_iniFile, 'Internet', 'UserAgent', $g_userAgent)
 	$g_downloadRetries = Int(IniRead($g_iniFile, 'Internet', 'DownloadRetries', $g_downloadRetries))
 	If $g_downloadRetries < 0 Then $g_downloadRetries = 0
+	$g_proxyMode = StringLower(StringStripWS(IniRead($g_iniFile, 'Internet', 'ProxyMode', $g_proxyMode), 3))
+	If $g_proxyMode <> 'manual' And $g_proxyMode <> 'none' Then $g_proxyMode = 'system'
+	$g_proxyServer = StringStripWS(IniRead($g_iniFile, 'Internet', 'ProxyServer', $g_proxyServer), 3)
+	$g_proxyBypass = StringStripWS(IniRead($g_iniFile, 'Internet', 'ProxyBypass', $g_proxyBypass), 3)
 
 	$g_stripRoot = IniRead($g_iniFile, 'Extract', 'StripRootFolder', $g_stripRoot)
 	$g_deleteDownloaded = IniRead($g_iniFile, 'Extract', 'DeleteDownloadedFiles', $g_deleteDownloaded)
@@ -32,6 +36,9 @@ Func SaveSettings()
 	IniWrite($g_iniFile, 'Internet', 'AssetFile', $g_assetFile)
 	IniWrite($g_iniFile, 'Internet', 'UserAgent', $g_userAgent)
 	IniWrite($g_iniFile, 'Internet', 'DownloadRetries', $g_downloadRetries)
+	IniWrite($g_iniFile, 'Internet', 'ProxyMode', $g_proxyMode)
+	IniWrite($g_iniFile, 'Internet', 'ProxyServer', $g_proxyServer)
+	IniWrite($g_iniFile, 'Internet', 'ProxyBypass', $g_proxyBypass)
 
 	IniWrite($g_iniFile, 'Extract', 'StripRootFolder', $g_stripRoot)
 	IniWrite($g_iniFile, 'Extract', 'DeleteDownloadedFiles', $g_deleteDownloaded)

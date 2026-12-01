@@ -6,13 +6,36 @@
 #include <EditConstants.au3>
 #include <WindowsConstants.au3>
 
+; Progress callback used by NetDownload. Returns False to cancel.
+Func DownloadProgress($received, $total)
+	Local $completed = -1
+	Local $msg = 0
+
+	If $total > 0 Then
+		$completed = Round($received / $total * 100)
+		If $completed > 100 Then $completed = 100
+	EndIf
+
+	If $completed <> $g_downloadLastPercent Then
+		If $completed >= 0 Then
+			GUICtrlSetData($g_statusCompleteValue, $completed & ' %')
+		Else
+			GUICtrlSetData($g_statusCompleteValue, Round($received / 1048576, 1) & ' MB')
+		EndIf
+		$g_downloadLastPercent = $completed
+	EndIf
+
+	$msg = GUIGetMsg()
+	If $msg = $GUI_EVENT_CLOSE Or $msg = $g_statusCloseButton Then
+		LogW('Download canceled')
+		$g_downloadCanceled = True
+		Return False
+	EndIf
+	Return True
+EndFunc
+
 Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 	Local $remoteSize = $assetSize
-	Local $hDownload = 0
-	Local $lastComplete = -1
-	Local $downloadedBytes = 0
-	Local $completed = 0
-	Local $msg = 0
 	Local $downloadError = 0
 	Local $changelogText = PrepareNotes($releaseBody)
 	Local $versionLabel = 0
@@ -22,12 +45,7 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 	Local $maxAttempts = 1
 	Local $success = False
 
-	$changelogText = PrepareNotes($releaseBody)
-
-	If $remoteSize <= 0 Then
-		$remoteSize = InetGetSize($assetUrl, 1)
-		If @error Then $remoteSize = 0
-	EndIf
+	If $remoteSize < 0 Then $remoteSize = 0
 
 	$g_statusForm = GUICreate($g_tStatusFormTitle & ' - ' & GetSoftwareName($g_softwareUrl), 520, 440)
 	$g_statusDescription = GUICtrlCreateLabel($g_tStatusDownloadLabel & $g_tColon, 8, 8, 110, 17)
@@ -56,57 +74,27 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 			FileDelete($g_downloadFile)
 		EndIf
 
-		$lastComplete = -1
+		$g_downloadLastPercent = -1
+		$g_downloadCanceled = False
 		$downloadError = 0
-		$hDownload = InetGet($assetUrl, $g_downloadFile, 1, 1)
-		If $hDownload = 0 Then
-			LogW('[ERROR] InetGet failed, @error=' & @error)
-			$downloadError = -1
-		Else
-			Do
-				$downloadedBytes = InetGetInfo($hDownload, 0)
-				$completed = 0
-				If $remoteSize > 0 Then
-					$completed = Round($downloadedBytes / $remoteSize * 100)
-					If $completed > 100 Then $completed = 100
-				Else
-					$completed = -1
-				EndIf
 
-				If $completed <> $lastComplete Then
-					If $completed >= 0 Then
-						GUICtrlSetData($g_statusCompleteValue, $completed & ' %')
-					Else
-						GUICtrlSetData($g_statusCompleteValue, Round($downloadedBytes / 1048576, 1) & ' MB')
-					EndIf
-					$lastComplete = $completed
-				EndIf
+		$success = NetDownload($assetUrl, $g_downloadFile, 'DownloadProgress', $remoteSize)
+		$downloadError = @error
 
-				$msg = GUIGetMsg()
-				If $msg <> 0 Then
-					Switch $msg
-						Case $GUI_EVENT_CLOSE, $g_statusCloseButton
-							LogW('Download canceled')
-							InetClose($hDownload)
-							GUIDelete($g_statusForm)
-							$g_statusForm = 0
-							CleanUpDownload(True)
-							okExit()
-							Return False
-					EndSwitch
-				EndIf
-				Sleep(100)
-			Until InetGetInfo($hDownload, 2)
-
-			$downloadError = InetGetInfo($hDownload, 4)
-			InetClose($hDownload)
+		If $g_downloadCanceled Then
+			GUIDelete($g_statusForm)
+			$g_statusForm = 0
+			CleanUpDownload(True)
+			okExit()
+			Return False
 		EndIf
 
-		If $downloadError = 0 And FileExists($g_downloadFile) And FileGetSize($g_downloadFile) > 0 Then
+		If $success And FileExists($g_downloadFile) And FileGetSize($g_downloadFile) > 0 Then
 			$success = True
 			ExitLoop
 		EndIf
 
+		$success = False
 		If $downloadError = 0 Then $downloadError = -2
 		LogW('[ERROR] Download attempt ' & $attempt & ' failed, error=' & $downloadError)
 	Next
@@ -138,4 +126,3 @@ Func CleanUpDownload($force = False)
 		LogW('Keeping downloaded file: ' & $g_downloadFile)
 	EndIf
 EndFunc
-

@@ -121,12 +121,27 @@ GitUpdater.exe --force</pre>
   <tr><td><code>[Internet] AssetFile</code></td><td>empty</td><td>Asset file name</td></tr>
   <tr><td><code>[Internet] UserAgent</code></td><td><code>GitUpdater/1.0</code></td><td>User-Agent for release host API requests</td></tr>
   <tr><td><code>[Internet] DownloadRetries</code></td><td><code>2</code></td><td>Retries after a failed download (total attempts = retries + 1)</td></tr>
+  <tr><td><code>[Internet] ProxyMode</code></td><td><code>system</code></td><td><code>system</code> (follow the Windows/IE proxy, e.g. Clash or v2rayN; checkbox clear in the settings window) / <code>manual</code> (use ProxyServer; checkbox ticked) / <code>none</code> (direct, ini only)</td></tr>
+  <tr><td><code>[Internet] ProxyServer</code></td><td>empty</td><td>Manual proxy address; the scheme selects the protocol: <code>http://127.0.0.1:7890</code>, <code>https://...</code>, <code>socks5://127.0.0.1:1080</code>, <code>socks5h://127.0.0.1:1080</code> (socks5h resolves DNS through the proxy); a bare <code>host:port</code> means HTTP; only used when <code>ProxyMode=manual</code></td></tr>
+  <tr><td><code>[Internet] ProxyBypass</code></td><td>empty</td><td>Comma- or semicolon-separated addresses that skip the proxy, e.g. <code>localhost;127.0.0.1;*.local</code></td></tr>
   <tr><td><code>[Extract] StripRootFolder</code></td><td><code>yes</code></td><td>Strip a single root folder</td></tr>
   <tr><td><code>[Extract] DeleteDownloadedFiles</code></td><td><code>yes</code></td><td>Delete the archive after extraction</td></tr>
   <tr><td><code>[Extract] BinPath</code></td><td>empty</td><td>Extract only the given path from the archive</td></tr>
   <tr><td><code>[Error] SupressInetRead</code></td><td><code>no</code></td><td><code>yes</code> silences network error dialogs</td></tr>
 </table>
 <p>At runtime <code>LastUpdateDate</code>, <code>LastUpdatedVersion</code>, <code>LastUpdatedRepo</code> and <code>LastReleaseUrl</code> are written and used for version comparison.</p>
+
+<h3>Proxy protocols</h3>
+<p>All requests (release API and asset download) go through the embedded libcurl, so there is only one proxy setting. The protocol is taken from the scheme:</p>
+<table>
+  <tr><th>Value</th><th>Meaning</th><th>Typical port</th></tr>
+  <tr><td><code>http://127.0.0.1:7890</code></td><td>HTTP proxy; HTTPS is tunnelled with <code>CONNECT</code></td><td>Clash 7890 (mixed), v2rayN 10809</td></tr>
+  <tr><td><code>https://127.0.0.1:7890</code></td><td>TLS connection to the proxy itself (rare)</td><td>same as HTTP</td></tr>
+  <tr><td><code>socks5://127.0.0.1:1080</code></td><td>SOCKS5; the host name is resolved locally first</td><td>Clash 7891, v2rayN 10808</td></tr>
+  <tr><td><code>socks5h://127.0.0.1:1080</code></td><td>SOCKS5; the proxy resolves the host name (avoids local DNS poisoning)</td><td>same</td></tr>
+  <tr><td><code>127.0.0.1:7890</code></td><td>No scheme: treated as HTTP</td><td>—</td></tr>
+</table>
+<p>Selection logic: checkbox clear = <code>ProxyMode=system</code>, which reads <code>ProxyEnable</code> / <code>ProxyServer</code> / <code>ProxyOverride</code> from <code>HKCU\...\Internet Settings</code>; when the value is split into <code>http=</code> / <code>https=</code> / <code>socks=</code>, HTTP is preferred and a lone <code>socks=</code> entry is used as <code>socks5h</code>. Checkbox ticked = <code>ProxyMode=manual</code>, using the address you typed. With the Windows proxy disabled nothing is proxied. PAC/auto-config scripts (<code>AutoConfigURL</code>) are not supported: a log line is written and the request goes direct. SOCKS5 proxies requiring a username/password are not supported.</p>
 
 <h2 id="faq">9. FAQ</h2>
 <h3>“Could not read release information”</h3>

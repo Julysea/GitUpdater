@@ -71,7 +71,7 @@ EndFunc
 ; The dialog always has two buttons: 确定 saves and returns 'ok',
 ; 取消 / close discards and returns 'cancel'. Values are only applied on 'ok'.
 Func ShowSettings($mode = 'initial')
-	Local $form = GUICreate(T('GitUpdater Settings', 'GitUpdater 设置'), 520, 520)
+	Local $form = GUICreate(T('GitUpdater Settings', 'GitUpdater 设置'), 520, 582)
 	Local $lblSoftware = GUICtrlCreateLabel(T('Repository URL:', '仓库地址：'), 8, 10, 496, 17)
 	Local $hintSoftware = GUICtrlCreateLabel(T('Example: https://github.com/anomalyco/opencode', '示例：https://github.com/anomalyco/opencode'), 8, 30, 496, 17)
 	Local $edtSoftware = GUICtrlCreateInput($g_softwareUrl, 8, 50, 496, 21)
@@ -88,11 +88,15 @@ Func ShowSettings($mode = 'initial')
 	Local $edtBinPath = GUICtrlCreateInput($g_binPath, 8, 304, 496, 21)
 	Local $lblArchiveHint = GUICtrlCreateLabel(T('Archives: extract automatically; other formats: download only.', '压缩包会自动解压升级；其他格式只下载，不处理。'), 8, 334, 496, 17)
 	Local $lblArchiveFormats = GUICtrlCreateLabel(T('Supported: zip, 7z, rar, tar, tar.gz, tar.bz2, tar.xz', '支持：zip、7z、rar、tar、tar.gz、tar.bz2、tar.xz'), 8, 354, 496, 17)
-	Local $lblLog = GUICtrlCreateLabel(T('Log file:', '日志文件：'), 8, 384, 496, 17)
-	Local $edtLog = GUICtrlCreateInput($g_logFile, 8, 404, 496, 21)
-	Local $btnOk = GUICtrlCreateButton($g_tOKButton, 416, 460, 80, 25, $WS_GROUP)
-	Local $btnCancel = GUICtrlCreateButton($g_tCancelButton, 330, 460, 80, 25, $WS_GROUP)
-	Local $btnHelp = GUICtrlCreateButton($g_tHelpButton, 8, 460, 80, 25, $WS_GROUP)
+	Local $chkProxy = GUICtrlCreateCheckbox(T('Use a custom proxy (unchecked: follow the system proxy)', '使用自定义代理（不勾选则跟随系统代理）'), 8, 382, 496, 17)
+	Local $lblProxyAddr = GUICtrlCreateLabel(T('Proxy address:', '代理地址：'), 8, 408, 70, 17)
+	Local $edtProxy = GUICtrlCreateInput($g_proxyServer, 82, 404, 422, 21)
+	Local $hintProxy = GUICtrlCreateLabel(T('Protocol: http:// or socks5://, e.g. socks5://127.0.0.1:1080', '协议：http:// 或 socks5://，例如 socks5://127.0.0.1:1080'), 8, 430, 496, 13)
+	Local $lblLog = GUICtrlCreateLabel(T('Log file:', '日志文件：'), 8, 450, 496, 17)
+	Local $edtLog = GUICtrlCreateInput($g_logFile, 8, 470, 496, 21)
+	Local $btnOk = GUICtrlCreateButton($g_tOKButton, 416, 520, 80, 25, $WS_GROUP)
+	Local $btnCancel = GUICtrlCreateButton($g_tCancelButton, 330, 520, 80, 25, $WS_GROUP)
+	Local $btnHelp = GUICtrlCreateButton($g_tHelpButton, 8, 520, 80, 25, $WS_GROUP)
 	Local $msg = 0
 	Local $updateLabels = ''
 	Local $updateSelection = ''
@@ -101,11 +105,14 @@ Func ShowSettings($mode = 'initial')
 	GUICtrlSetColor($hintAsset1, 0x666666)
 	GUICtrlSetColor($hintAsset2, 0x666666)
 	GUICtrlSetColor($lblArchiveFormats, 0x666666)
+	GUICtrlSetColor($hintProxy, 0x666666)
 
 	GUICtrlSetTip($edtSoftware, T('Repository URL: GitHub, Gitea/Forgejo (e.g. https://git.example.com/owner/repo) or GitLab. A Releases page URL works too.', '仓库地址：支持 GitHub、Gitea/Forgejo（如 https://git.example.com/owner/repo）和 GitLab；也可以直接粘贴 Releases 页面地址。'))
 	GUICtrlSetTip($edtAsset, T('Asset file name. Use [$ver] for the latest version without the leading v (e.g. v0.107.0 -> 0.107.0), and [$tag] for the full tag. If the actual filename contains a v (e.g. TriliumNotes-v0.107.0-...), write it as TriliumNotes-v[$ver]-....', '资源文件名。[$ver] 表示最新版本号（去掉开头的 v，如 v0.107.0 -> 0.107.0），[$tag] 表示完整标签。如果实际文件名中包含 v（如 TriliumNotes-v0.107.0-...），需要写成 TriliumNotes-v[$ver]-...。'))
 	GUICtrlSetTip($lblArchiveHint, T('ZIP and TAR formats use Windows built-in tools. 7z/RAR require 7-Zip.', 'zip 和 tar 系列使用 Windows 自带工具；7z/rar 需要安装 7-Zip。'))
 	GUICtrlSetTip($btnHelp, T('Open the help page (help.html) in your browser', '用浏览器打开帮助文件 help.html'))
+	GUICtrlSetTip($chkProxy, T('Unchecked: follow the Windows/IE proxy settings. Checked: use the address below.', '不勾选：跟随 Windows/IE 代理设置；勾选：使用下面的地址。'))
+	GUICtrlSetTip($edtProxy, T('Proxy address. HTTP: http://127.0.0.1:7890 - SOCKS5: socks5://127.0.0.1:1080', '代理地址。HTTP：http://127.0.0.1:7890；SOCKS5：socks5://127.0.0.1:1080'))
 
 	$updateLabels = T('yes|ask|no', '是|询问|否')
 	$updateSelection = $g_update
@@ -120,6 +127,13 @@ Func ShowSettings($mode = 'initial')
 		EndSwitch
 	EndIf
 	GUICtrlSetData($cboUpdate, $updateLabels, $updateSelection)
+
+	If $g_proxyMode = 'manual' Then
+		GUICtrlSetState($chkProxy, $GUI_CHECKED)
+	Else
+		GUICtrlSetState($edtProxy, $GUI_DISABLE)
+	EndIf
+
 	If $g_onceADay = 'yes' Then GUICtrlSetState($chkOnce, $GUI_CHECKED)
 	If $g_deleteDownloaded = 'yes' Then GUICtrlSetState($chkDelete, $GUI_CHECKED)
 	If $g_stripRoot = 'yes' Then GUICtrlSetState($chkStrip, $GUI_CHECKED)
@@ -135,9 +149,17 @@ Func ShowSettings($mode = 'initial')
 					Return 'cancel'
 				Case $btnHelp
 					ShowHelp()
+				Case $chkProxy
+					If GUICtrlRead($chkProxy) = $GUI_CHECKED Then
+						GUICtrlSetState($edtProxy, $GUI_ENABLE)
+					Else
+						GUICtrlSetState($edtProxy, $GUI_DISABLE)
+					EndIf
 				Case $btnOk
 					If StringStripWS(GUICtrlRead($edtSoftware), 3) = '' Or StringStripWS(GUICtrlRead($edtAsset), 3) = '' Then
 						MsgBox($MB_ICONWARNING, 'GitUpdater', T('Please enter the repository URL and asset file.', '请填写仓库地址和资源文件。'))
+					ElseIf GUICtrlRead($chkProxy) = $GUI_CHECKED And StringStripWS(GUICtrlRead($edtProxy), 3) = '' Then
+						MsgBox($MB_ICONWARNING, 'GitUpdater', T('Please enter the proxy address, e.g. http://127.0.0.1:7890 or socks5://127.0.0.1:1080.', '请填写代理地址，例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080。'))
 					Else
 						ExitLoop
 					EndIf
@@ -161,6 +183,12 @@ Func ShowSettings($mode = 'initial')
 	$g_onceADay = CheckboxValue($chkOnce)
 	$g_deleteDownloaded = CheckboxValue($chkDelete)
 	$g_stripRoot = CheckboxValue($chkStrip)
+	If GUICtrlRead($chkProxy) = $GUI_CHECKED Then
+		$g_proxyMode = 'manual'
+	Else
+		$g_proxyMode = 'system'
+	EndIf
+	$g_proxyServer = StringStripWS(GUICtrlRead($edtProxy), 3)
 	$g_binPath = StringStripWS(GUICtrlRead($edtBinPath), 3)
 	$g_logFile = StringStripWS(GUICtrlRead($edtLog), 3)
 

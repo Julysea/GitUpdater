@@ -25,6 +25,8 @@ It reads the latest release from the release host, downloads the specified relea
 * Install directory is fixed to the folder containing `GitUpdater.exe`
 * Process check uses repository name + `.exe` (e.g., `opencode.exe`, `marktext.exe`)
 * Anonymous GitHub access, no Token required (the token is only sent to GitHub hosts)
+* Proxy support: follows the Windows/IE system proxy by default, or tick "Use a custom proxy" in the settings window and enter an address. The protocol is detected from the scheme (`http://`, `https://`, `socks5://`, `socks5h://`), e.g. `http://127.0.0.1:7890` or `socks5://127.0.0.1:1080`
+* Networking uses an embedded libcurl (packed into the exe and unpacked to the temp folder at runtime), so no curl or third-party component has to be installed; download progress is exact byte-based
 * Auto-extracts common archive formats (zip / 7z / rar / tar / tar.gz / tar.bz2 / tar.xz); other formats are downloaded only
 * Built-in Chinese/English support, no external translation files needed
 * Help button in the settings window opens the help page in the default browser; Chinese and English pages are embedded in the exe, the one matching the Windows UI language is chosen automatically, and it is extracted to the temp folder on first use (a `help_zh.html` / `help_en.html` next to the exe overrides the built-in page)
@@ -145,6 +147,19 @@ You can also add `--settings` at startup to reopen the settings window; "Ok" sav
 | `AssetFile` | empty | **Required**, release asset file name; supports `[$ver]` / `[$tag]` placeholders |
 | `UserAgent` | `GitUpdater/1.0` | User-Agent for release host API requests |
 | `DownloadRetries` | `2` | Number of retries on download failure (total attempts = retries + 1) |
+| `ProxyMode` | `system` | `system` follows the Windows/IE proxy settings; `manual` uses `ProxyServer`; `none` connects directly. The settings checkbox maps to `manual` / `system` |
+| `ProxyServer` | empty | Manual proxy address, protocol detected from the scheme: `http://127.0.0.1:7890`, `socks5://127.0.0.1:1080`, `socks5h://127.0.0.1:1080`; a bare `host:port` is treated as HTTP |
+| `ProxyBypass` | empty | Hosts that skip the proxy, separated by `;` or `,` (e.g. `localhost,127.0.0.1,*.local`); usually left empty |
+
+#### How the proxy works
+
+Every request (release API and asset download) is made by the embedded libcurl, so there is a single proxy path, not two implementations:
+
+* Checkbox clear -> `ProxyMode=system`: reads `ProxyEnable` / `ProxyServer` / `ProxyOverride` from `HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings` (the same values Windows/IE use; Clash and v2rayN write them when system proxy is enabled). If `ProxyServer` looks like `http=..;https=..;socks=..`, the HTTP entry wins; a lone `socks=` entry is used as `socks5h`. `ProxyEnable=0` means direct.
+* Checkbox ticked -> `ProxyMode=manual`: uses `ProxyServer` and detects the protocol from the scheme: `http://`, `https://`, `socks5://`, `socks5h://`; a bare `host:port` is HTTP.
+* `socks5://` resolves the host name locally and sends the IP to the proxy; `socks5h://` lets the proxy resolve it, which avoids local DNS poisoning.
+* PAC/auto-config scripts (`AutoConfigURL`) are not supported: one log line is written and the request goes direct. SOCKS5 proxies that require a username/password are not supported.
+* Failures are retried: the release API up to 3 times (transport errors only), downloads according to `DownloadRetries`.
 
 ### `[Extract]`
 
@@ -322,3 +337,5 @@ GitUpdater.exe --force
 * On download failure, automatic retries are performed; total attempts = `DownloadRetries` + 1.
 * After successful archive extraction, the downloaded file is deleted according to `DeleteDownloadedFiles`.
 * Download-only mode (non-archive formats) always keeps the downloaded file.
+* Networking uses libcurl 8.23.0 (x64), embedded into the exe at compile time and unpacked to `%TEMP%\GitUpdater_libcurl_8.23.0.dll` on first run; a `lib\libcurl-x64.dll` next to the exe takes precedence. See `trunk/win32/lib/LICENSE-curl.txt` for the curl license.
+* Proxy: follows the system proxy by default. PAC/auto-config scripts are not supported (a log line is written and the connection goes direct); SOCKS5 proxies must not require username/password authentication.

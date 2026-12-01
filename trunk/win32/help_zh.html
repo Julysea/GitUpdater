@@ -121,12 +121,27 @@ GitUpdater.exe --force</pre>
   <tr><td><code>[Internet] AssetFile</code></td><td>空</td><td>资源文件名</td></tr>
   <tr><td><code>[Internet] UserAgent</code></td><td><code>GitUpdater/1.0</code></td><td>发布站点 API 请求的 User-Agent</td></tr>
   <tr><td><code>[Internet] DownloadRetries</code></td><td><code>2</code></td><td>下载失败重试次数（总尝试次数 = 重试次数 + 1）</td></tr>
+  <tr><td><code>[Internet] ProxyMode</code></td><td><code>system</code></td><td><code>system</code>（跟随 Windows/IE 代理，如 Clash、v2rayN；设置窗口不勾选）/ <code>manual</code>（使用 ProxyServer；设置窗口勾选“使用自定义代理”）/ <code>none</code>（直连，仅能写在 ini 里）</td></tr>
+  <tr><td><code>[Internet] ProxyServer</code></td><td>空</td><td>手动代理地址，按协议头自动识别：<code>http://127.0.0.1:7890</code>、<code>https://...</code>、<code>socks5://127.0.0.1:1080</code>、<code>socks5h://127.0.0.1:1080</code>（socks5h 由代理解析域名）；省略协议时按 HTTP 处理；仅在 <code>ProxyMode=manual</code> 时使用</td></tr>
+  <tr><td><code>[Internet] ProxyBypass</code></td><td>空</td><td>不使用代理的地址列表，分号或逗号分隔，如 <code>localhost;127.0.0.1;*.local</code></td></tr>
   <tr><td><code>[Extract] StripRootFolder</code></td><td><code>yes</code></td><td>去掉单层根目录</td></tr>
   <tr><td><code>[Extract] DeleteDownloadedFiles</code></td><td><code>yes</code></td><td>解压后删除压缩包</td></tr>
   <tr><td><code>[Extract] BinPath</code></td><td>空</td><td>只提取压缩包内的指定路径</td></tr>
   <tr><td><code>[Error] SupressInetRead</code></td><td><code>no</code></td><td><code>yes</code> 时静默网络错误</td></tr>
 </table>
 <p>运行时还会写入 <code>LastUpdateDate</code>、<code>LastUpdatedVersion</code>、<code>LastUpdatedRepo</code>、<code>LastReleaseUrl</code>，用于版本比较。</p>
+
+<h3>代理协议说明</h3>
+<p>网络请求（Release API 和资源下载）统一由内嵌的 libcurl 完成，代理只有一个配置项，按地址开头的协议头自动识别：</p>
+<table>
+  <tr><th>写法</th><th>含义</th><th>典型端口</th></tr>
+  <tr><td><code>http://127.0.0.1:7890</code></td><td>HTTP 代理，HTTPS 通过 <code>CONNECT</code> 隧道穿透</td><td>Clash 7890（mixed）、v2rayN 10809</td></tr>
+  <tr><td><code>https://127.0.0.1:7890</code></td><td>与代理之间用 TLS 连接（少见）</td><td>同 HTTP</td></tr>
+  <tr><td><code>socks5://127.0.0.1:1080</code></td><td>SOCKS5，域名由本机解析后再交给代理</td><td>Clash 7891、v2rayN 10808</td></tr>
+  <tr><td><code>socks5h://127.0.0.1:1080</code></td><td>SOCKS5，域名交给代理解析（可避开本机 DNS 污染）</td><td>同上</td></tr>
+  <tr><td><code>127.0.0.1:7890</code></td><td>省略协议时按 HTTP 处理</td><td>—</td></tr>
+</table>
+<p>选择逻辑：设置窗口不勾选 = <code>ProxyMode=system</code>，读取注册表 <code>HKCU\...\Internet Settings</code> 的 <code>ProxyEnable</code> / <code>ProxyServer</code> / <code>ProxyOverride</code>，有 <code>http=</code> / <code>https=</code> / <code>socks=</code> 分段时优先取 HTTP，只有 <code>socks=</code> 时按 <code>socks5h</code> 使用；勾选 = <code>ProxyMode=manual</code>，使用填写的地址。系统代理关闭时不走代理。PAC 自动配置脚本（<code>AutoConfigURL</code>）不支持，日志会记录一行提示并直连。SOCKS5 代理不支持用户名密码认证。</p>
 
 <h2 id="faq">9. 常见问题</h2>
 <h3>提示“无法获取 Release 信息”</h3>

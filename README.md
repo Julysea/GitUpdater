@@ -25,6 +25,8 @@ GitUpdater 是一个受 [DCUpdater](../dcupdater) 启发的 Windows Releases 更
 * 安装目录固定为 `GitUpdater.exe` 所在目录
 * 进程检查使用仓库名 + `.exe`（例如 `opencode.exe`、`marktext.exe`）
 * 匿名访问 GitHub，不需要 Token（Token 只会发送给 GitHub 主机）
+* 代理支持：默认跟随 Windows/IE 系统代理，也可在设置窗口勾选“使用自定义代理”填写地址；按地址头自动识别协议（`http://`、`https://`、`socks5://`、`socks5h://`），例如 `http://127.0.0.1:7890`、`socks5://127.0.0.1:1080`
+* 网络层使用内嵌的 libcurl（随 exe 打包，运行时释放到临时目录），无需安装 curl 或任何第三方组件；下载进度按实际字节精确显示
 * 自动解压常用压缩包（zip / 7z / rar / tar / tar.gz / tar.bz2 / tar.xz）；其他格式只下载，不处理
 * 中文/英文内置，不需要外部翻译文件
 * 设置窗口带“帮助”按钮，用默认浏览器打开帮助页；中英文帮助页编译时内嵌在 exe 内，按系统界面语言自动选择，首次使用时释放到临时目录，不额外产生文件（exe 旁放 `help_zh.html` / `help_en.html` 可覆盖内置版本）
@@ -145,6 +147,19 @@ marktext-win-x64-0.24.0-rc.1.zip
 | `AssetFile` | 空 | **必填**，发布资源文件名；支持 `[$ver]` / `[$tag]` 占位符 |
 | `UserAgent` | `GitUpdater/1.0` | 发布站点 API 请求的 User-Agent |
 | `DownloadRetries` | `2` | 下载失败后的重试次数（总尝试次数 = 重试次数 + 1） |
+| `ProxyMode` | `system` | `system` 跟随 Windows/IE 代理设置；`manual` 使用 `ProxyServer`；`none` 直连。设置窗口的复选框对应 `manual` / `system` |
+| `ProxyServer` | 空 | 手动代理地址，按协议头自动识别：`http://127.0.0.1:7890`、`socks5://127.0.0.1:1080`、`socks5h://127.0.0.1:1080`；省略协议时按 HTTP 处理 |
+| `ProxyBypass` | 空 | 不走代理的地址，用 `;` 或 `,` 分隔（如 `localhost,127.0.0.1,*.local`）；一般留空 |
+
+#### 代理原理
+
+所有网络请求（Release API 请求和资源下载）都由内嵌的 libcurl 完成，只有一个代理入口，不存在两套逻辑：
+
+* 不勾选「使用自定义代理」→ `ProxyMode=system`：读取注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings` 的 `ProxyEnable` / `ProxyServer` / `ProxyOverride`（即 Windows/IE 里设置的代理，Clash、v2rayN 等开启系统代理后写的就是这里）。`ProxyServer` 形如 `http=..;https=..;socks=..` 时优先取 HTTP 段，只有 `socks=` 时按 `socks5h` 使用；`ProxyEnable=0` 时直连。
+* 勾选 → `ProxyMode=manual`：使用 `ProxyServer`，按地址开头的协议头识别：`http://`、`https://`、`socks5://`、`socks5h://`；不写协议时按 HTTP 处理。
+* `socks5://` 由本机解析域名后把 IP 交给代理；`socks5h://` 把域名直接交给代理解析，可避开本机 DNS 污染。
+* 不支持 PAC 自动配置脚本（`AutoConfigURL`）：日志记一行提示后直连；不支持需要用户名密码的 SOCKS5 代理。
+* 请求失败会自动重试：Release API 最多 3 次（仅传输层错误），资源下载按 `DownloadRetries`。
 
 ### `[Extract]`
 
@@ -322,3 +337,5 @@ GitUpdater.exe --force
 * 下载失败时自动重试，总尝试次数 = `DownloadRetries` + 1。
 * 压缩包解压成功后，根据 `DeleteDownloadedFiles` 决定是否删除下载文件。
 * 只下载模式（非压缩包）始终保留下载文件。
+* 网络层使用 libcurl 8.23.0（x64），编译时内嵌进 exe，首次运行时释放到 `%TEMP%\GitUpdater_libcurl_8.23.0.dll`；`exe` 同目录的 `lib\libcurl-x64.dll` 优先使用。curl 的许可证见 `trunk/win32/lib/LICENSE-curl.txt`。
+* 代理：默认跟随系统代理。PAC 自动配置脚本不支持（日志会提示并直连）；SOCKS5 代理不要求用户名密码认证。

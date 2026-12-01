@@ -158,6 +158,8 @@ Func ReleaseApiUrl($provider, $info)
 EndFunc
 
 ; Fetch the newest release as JSON. Sets $g_repoProvider for the asset parser.
+; Transport errors (proxy hiccup, TLS reset, DNS) are retried: a single
+; transient failure should not pop the error dialog.
 Func FetchRelease()
 	Local $info = ParseRepoUrl($g_softwareUrl)
 	Local $provider = ''
@@ -165,6 +167,7 @@ Func FetchRelease()
 	Local $json = ''
 	Local $err = 0
 	Local $status = 0
+	Local $attempt = 0
 
 	$g_repoProvider = ''
 	If UBound($info) = 0 Then
@@ -184,13 +187,23 @@ Func FetchRelease()
 	; returns stable releases.
 	$url = ReleaseApiUrl($provider, $info)
 
-	LogW('Release API (' & $provider & '): ' & $url)
-	$json = HttpGet($url)
-	$err = @error
-	$status = @extended
-	If $err Then
-		LogW('[ERROR] Release API request failed, @error=' & $err & ', HTTP=' & $status)
-		Return SetError(2, $status, '')
-	EndIf
+	For $attempt = 1 To 3
+		If $attempt > 1 Then
+			LogW('Retrying release API request (' & $attempt & '/3)')
+			Sleep(800)
+		EndIf
+
+		LogW('Release API (' & $provider & '): ' & $url)
+		$json = HttpGet($url)
+		$err = @error
+		$status = @extended
+		If $err = 0 Then ExitLoop
+
+		LogW('[ERROR] Release API request failed, @error=' & $err & ', HTTP=' & $status & ' (' & $attempt & '/3)')
+		; Only transport problems are worth retrying; 4xx/5xx will not change.
+		If $err <> 2 Then ExitLoop
+	Next
+
+	If $err Then Return SetError(2, $status, '')
 	Return $json
 EndFunc
