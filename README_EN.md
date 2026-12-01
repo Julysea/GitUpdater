@@ -23,7 +23,7 @@ It reads the latest release from the release host, downloads the specified relea
 * Shows "Update complete" after finishing, waits for user to click "Close" before exiting
 * Does not automatically start the updated application
 * Install directory is fixed to the folder containing `GitUpdater.exe`
-* Process check uses repository name + `.exe` (e.g., `opencode.exe`, `marktext.exe`)
+* Process check uses repository name + `.exe` (e.g., `dcupdater.exe`)
 * Anonymous GitHub access, no Token required (the token is only sent to GitHub hosts)
 * Proxy support: follows the Windows/IE system proxy by default, or tick "Use a custom proxy" in the settings window and enter an address. The protocol is detected from the scheme (`http://`, `https://`, `socks5://`, `socks5h://`), e.g. `http://127.0.0.1:7890` or `socks5://127.0.0.1:1080`
 * Networking uses an embedded libcurl (packed into the exe and unpacked to the temp folder at runtime), so no curl or third-party component has to be installed; download progress is exact byte-based
@@ -64,8 +64,8 @@ GitUpdater/
 
 1. Compile `trunk/win32/GitUpdater.au3` to produce `GitUpdater.exe`.
 2. Place `GitUpdater.exe` in the directory of the program you want to update, for example:
-   * opencode: `D:\Apps\opencode\`
-   * marktext: marktext's installation directory
+   * DCUpdater: `D:\Apps\dcupdater\`
+   * Any other program: its installation directory
 3. Run `GitUpdater.exe`. The first run shows the settings window.
 4. Fill in the **repository URL** and **asset file**. Example hints are displayed above the input boxes.
 5. After clicking "Ok" to save, if a new version is found, a confirmation window appears with update details. (When the settings window was opened from a prompt via "Settings", "Cancel" returns to that prompt instead of exiting.)
@@ -77,39 +77,35 @@ GitUpdater/
 
 ## Example Configurations
 
-### opencode
+### DCUpdater
 
 ```text
 Repository URL:
-https://github.com/anomalyco/opencode
+https://github.com/doublecmd/dcupdater
 
 Asset file:
-opencode-windows-x64.zip
+dcupdater.zip
 ```
 
-### marktext
+### Asset name with a version number
 
-marktext's asset names include the version number:
-
-```text
-marktext-win-x64-0.24.0-rc.1.zip
-```
-
-Using the `[$ver]` placeholder:
+If the published file name contains the version (e.g. `dcupdater-1.5-win64.zip`), use the `[$ver]` placeholder:
 
 ```text
 Repository URL:
-https://github.com/marktext/marktext
+https://github.com/doublecmd/dcupdater
 
 Asset file:
-marktext-win-x64-[$ver].zip
+dcupdater-[$ver]-win64.zip
 ```
 
-The program reads the latest tag, for example `v0.24.0-rc.1`, and replaces `[$ver]` with the version number without the leading `v`:
+The program reads the latest tag, for example `v1.5`, and replaces `[$ver]` with the version number without the leading `v`:
 
 ```text
-marktext-win-x64-0.24.0-rc.1.zip
+dcupdater-1.5-win64.zip
 ```
+
+`[$tag]` keeps the full tag (`v1.5`), which fits asset names that include the `v`.
 
 ## Building
 
@@ -220,11 +216,11 @@ Two placeholders are supported:
 Examples:
 
 ```ini
-; opencode
-AssetFile=opencode-windows-x64.zip
+; Fixed file name
+AssetFile=dcupdater.zip
 
-; marktext
-AssetFile=marktext-win-x64-[$ver].zip
+; File name with a version number
+AssetFile=dcupdater-[$ver]-win64.zip
 
 ; Asset name contains the full tag
 AssetFile=myapp-[$tag].zip
@@ -286,7 +282,7 @@ GitUpdater.exe --force
 1. Read `gitupdater.ini`.
 2. If the repository or asset file is empty (first run), show the settings window: "Ok" saves and continues, "Cancel" or closing exits.
 3. Install directory is fixed to the folder containing `GitUpdater.exe`; check write permission.
-4. Derive process name from the repository name (e.g., `marktext` → `marktext.exe`), check if the target application is running.
+4. Derive process name from the repository name (e.g., `dcupdater` → `dcupdater.exe`), check if the target application is running.
    * If the target application is running → prompt user to close it, exit.
    * If the target file is read-only → prompt user, exit.
 5. If `Update` is not `yes` / `ask`, exit immediately.

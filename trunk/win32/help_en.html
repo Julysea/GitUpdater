@@ -51,7 +51,7 @@
 <h2 id="settings">2. Settings</h2>
 <table>
   <tr><th>Item</th><th>Description</th></tr>
-  <tr><td>Repository URL</td><td><b>Required.</b> GitHub, Gitea/Forgejo (including Codeberg and self-hosted instances) and GitLab are supported, e.g. <code>https://github.com/anomalyco/opencode</code> or <code>https://git.eden-emu.dev/eden-ci/nightly/releases</code>. A Releases page URL can be pasted as is; the host is detected automatically and the <b>first</b> entry of the Releases list is used.</td></tr>
+  <tr><td>Repository URL</td><td><b>Required.</b> GitHub, Gitea/Forgejo (including Codeberg and self-hosted instances) and GitLab are supported, e.g. <code>https://github.com/doublecmd/dcupdater</code>. A Releases page URL can be pasted as is; the host is detected automatically and the <b>first</b> entry of the Releases list is used.</td></tr>
   <tr><td>Asset file</td><td><b>Required.</b> Name of the release asset to download, identical to the published file name (case-insensitive). Version placeholders are supported, see <a href="#asset">section 3</a>.</td></tr>
   <tr><td>Update</td><td><code>Yes</code>: update immediately when a new version exists; <code>Ask</code>: show a confirmation window first (default); <code>No</code>: do not check or update, exit immediately.</td></tr>
   <tr><td>Limit update check to once a day</td><td>When enabled, further runs on the same day exit immediately to avoid extra requests to the release host.</td></tr>
@@ -65,9 +65,9 @@
 <h2 id="asset">3. Asset names and version placeholders</h2>
 <p>The <b>asset file</b> is not a regular expression and not a wildcard; only two placeholders are supported:</p>
 <table>
-  <tr><th>Placeholder</th><th>Meaning</th><th>Example (latest tag <code>v0.24.0-rc.1</code>)</th></tr>
-  <tr><td><code>[$ver]</code></td><td>tag without the leading <code>v</code></td><td><code>marktext-win-x64-[$ver].zip</code> → <code>marktext-win-x64-0.24.0-rc.1.zip</code></td></tr>
-  <tr><td><code>[$tag]</code></td><td>full tag</td><td><code>myapp-[$tag].zip</code> → <code>myapp-v0.24.0-rc.1.zip</code></td></tr>
+  <tr><th>Placeholder</th><th>Meaning</th><th>Example (latest tag <code>v1.5</code>)</th></tr>
+  <tr><td><code>[$ver]</code></td><td>tag without the leading <code>v</code></td><td><code>dcupdater-[$ver]-win64.zip</code> → <code>dcupdater-1.5-win64.zip</code></td></tr>
+  <tr><td><code>[$tag]</code></td><td>full tag</td><td><code>myapp-[$tag].zip</code> → <code>myapp-v1.5.zip</code></td></tr>
 </table>
 <div class="note">If the real file name contains a <code>v</code> (e.g. <code>TriliumNotes-v0.107.0-windows-x64.zip</code>), write <code>TriliumNotes-v[$ver]-windows-x64.zip</code>; otherwise the resolved name lacks the <code>v</code> and never matches.</div>
 <p>When no exact match exists:</p>

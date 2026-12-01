@@ -23,7 +23,7 @@ GitUpdater 是一个受 [DCUpdater](../dcupdater) 启发的 Windows Releases 更
 * 更新完成后显示"更新完成"，等待用户点击"关闭"才退出
 * 不自动启动被更新的软件
 * 安装目录固定为 `GitUpdater.exe` 所在目录
-* 进程检查使用仓库名 + `.exe`（例如 `opencode.exe`、`marktext.exe`）
+* 进程检查使用仓库名 + `.exe`（例如 `dcupdater.exe`）
 * 匿名访问 GitHub，不需要 Token（Token 只会发送给 GitHub 主机）
 * 代理支持：默认跟随 Windows/IE 系统代理，也可在设置窗口勾选“使用自定义代理”填写地址；按地址头自动识别协议（`http://`、`https://`、`socks5://`、`socks5h://`），例如 `http://127.0.0.1:7890`、`socks5://127.0.0.1:1080`
 * 网络层使用内嵌的 libcurl（随 exe 打包，运行时释放到临时目录），无需安装 curl 或任何第三方组件；下载进度按实际字节精确显示
@@ -64,8 +64,8 @@ GitUpdater/
 
 1. 编译 `trunk/win32/GitUpdater.au3`，得到 `GitUpdater.exe`。
 2. 把 `GitUpdater.exe` 放到要更新的程序目录，例如：
-   * opencode：`D:\Apps\opencode\`
-   * marktext：marktext 的安装目录
+   * DCUpdater：`D:\Apps\dcupdater\`
+   * 其他程序：该程序的安装目录
 3. 运行 `GitUpdater.exe`。第一次运行会显示设置窗口。
 4. 填写 **仓库地址** 和 **资源文件**。输入框上方有示例提示。
 5. 点"确定"保存后，如果发现新版本，会弹出确认窗口并显示更新内容。（从提示窗口点"重新定义配置"进入设置时，点"取消"会回到原来的窗口，不会退出程序。）
@@ -77,39 +77,35 @@ GitUpdater/
 
 ## 示例配置
 
-### opencode
+### DCUpdater
 
 ```text
 仓库地址:
-https://github.com/anomalyco/opencode
+https://github.com/doublecmd/dcupdater
 
 资源文件:
-opencode-windows-x64.zip
+dcupdater.zip
 ```
 
-### marktext
+### 资源名带版本号
 
-marktext 的资源名带版本号：
-
-```text
-marktext-win-x64-0.24.0-rc.1.zip
-```
-
-使用 `[$ver]` 占位符：
+如果发布的文件名带版本号（例如 `dcupdater-1.5-win64.zip`），用 `[$ver]` 占位符：
 
 ```text
 仓库地址:
-https://github.com/marktext/marktext
+https://github.com/doublecmd/dcupdater
 
 资源文件:
-marktext-win-x64-[$ver].zip
+dcupdater-[$ver]-win64.zip
 ```
 
-程序会读取最新 tag，例如 `v0.24.0-rc.1`，把 `[$ver]` 替换成不带开头 `v` 的版本号：
+程序会读取最新 tag，例如 `v1.5`，把 `[$ver]` 替换成不带开头 `v` 的版本号：
 
 ```text
-marktext-win-x64-0.24.0-rc.1.zip
+dcupdater-1.5-win64.zip
 ```
+
+`[$tag]` 则保留完整标签（`v1.5`），适合文件名里带 `v` 的发布包。
 
 ## 编译
 
@@ -220,11 +216,11 @@ marktext-win-x64-0.24.0-rc.1.zip
 示例：
 
 ```ini
-; opencode
-AssetFile=opencode-windows-x64.zip
+; 固定文件名
+AssetFile=dcupdater.zip
 
-; marktext
-AssetFile=marktext-win-x64-[$ver].zip
+; 文件名带版本号
+AssetFile=dcupdater-[$ver]-win64.zip
 
 ; 资源名包含完整 tag
 AssetFile=myapp-[$tag].zip
@@ -286,7 +282,7 @@ GitUpdater.exe --force
 1. 读取 `gitupdater.ini`。
 2. 如果仓库或资源文件为空（首次运行），显示设置窗口：点"确定"保存后继续，点"取消"或关闭则退出。
 3. 安装目录固定为 `GitUpdater.exe` 所在目录，检查写权限。
-4. 根据仓库名推导进程名（例如 `marktext` → `marktext.exe`），检查目标程序是否在运行。
+4. 根据仓库名推导进程名（例如 `dcupdater` → `dcupdater.exe`），检查目标程序是否在运行。
    * 如果目标程序正在运行 → 提示用户关闭，退出。
    * 如果目标文件是只读的 → 提示用户，退出。
 5. 如果 `Update` 不是 `yes` / `ask`，直接退出。

@@ -18,10 +18,10 @@
 ; The release host is detected from the configured URL.
 ;
 ; Example configuration (shown as hints in the settings window):
-;   https://github.com/anomalyco/opencode
-;   https://git.eden-emu.dev/eden-ci/nightly/releases
-;   asset: opencode-windows-x64.zip
-;   asset with version: marktext-win-x64-[$ver].zip
+;   https://github.com/doublecmd/dcupdater
+;   asset: dcupdater.zip
+;   asset with version: dcupdater-[$ver]-win64.zip
+;   a /releases page URL also works on Gitea/Forgejo and GitLab hosts
 ;
 ; Layout (this file is the entry point: Global state and Main()):
 ;   include\lang.au3       language detection and T() translation helper

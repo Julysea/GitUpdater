@@ -3,14 +3,11 @@
 ; window is shown again.
 ;
 ; Examples:
-;   SoftwareUrl=https://github.com/anomalyco/opencode
-;   AssetFile=opencode-windows-x64.zip
+;   SoftwareUrl=https://github.com/doublecmd/dcupdater
+;   AssetFile=dcupdater.zip
 ;
-;   SoftwareUrl=https://github.com/marktext/marktext
-;   AssetFile=marktext-win-x64-[$ver].zip
-;
-;   SoftwareUrl=https://git.eden-emu.dev/eden-ci/nightly/releases
-;   AssetFile=Eden-Windows-[$ver]-rog-ally-clang-pgo.zip
+;   SoftwareUrl=https://github.com/doublecmd/dcupdater
+;   AssetFile=dcupdater-[$ver]-win64.zip
 ;
 ; GitHub, Gitea/Forgejo and GitLab are supported. The host is detected from
 ; the URL, so a /releases page URL can be pasted as is.
