@@ -20,7 +20,7 @@ It reads the latest release from the release host, downloads the specified relea
 * Download progress, automatic retry on failure, release notes
 * Confirmation window shows update details; updates only proceed after clicking "Yes"
 * Clicking "No" or closing the window cancels the update
-* Shows "Update complete" after finishing, waits for user to click "Close" before exiting
+* Shows "Update complete" after finishing, waits for user to click "Close" before exiting; an "Open folder" button opens the software directory in Explorer
 * Does not automatically start the updated application
 * Install directory is fixed to the folder containing `GitUpdater.exe`
 * Process check uses repository name + `.exe` (e.g., `dcupdater.exe`)

@@ -35,6 +35,10 @@ Func WaitForStatusClose()
 		$msg = GUIGetMsg()
 		If $msg <> 0 Then
 			If $msg = $GUI_EVENT_CLOSE Or $msg = $g_statusCloseButton Then Return
+			If $msg = $g_statusOpenFolderButton Then
+				LogW('Opening install folder: ' & $g_installPath)
+				ShellExecute($g_installPath)
+			EndIf
 		EndIf
 	WEnd
 EndFunc
