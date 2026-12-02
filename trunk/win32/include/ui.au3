@@ -75,7 +75,7 @@ EndFunc
 ; The dialog always has two buttons: 确定 saves and returns 'ok',
 ; 取消 / close discards and returns 'cancel'. Values are only applied on 'ok'.
 Func ShowSettings($mode = 'initial')
-	Local $form = GUICreate(T('GitUpdater Settings', 'GitUpdater 设置'), 520, 582)
+	Local $form = GUICreate(T('GitUpdater Settings', 'GitUpdater 设置'), 520, 526)
 	Local $lblSoftware = GUICtrlCreateLabel(T('Repository URL:', '仓库地址：'), 8, 10, 496, 17)
 	Local $hintSoftware = GUICtrlCreateLabel(T('Example: https://github.com/doublecmd/dcupdater', '示例：https://github.com/doublecmd/dcupdater'), 8, 30, 496, 17)
 	Local $edtSoftware = GUICtrlCreateInput($g_softwareUrl, 8, 50, 496, 21)
@@ -83,27 +83,22 @@ Func ShowSettings($mode = 'initial')
 	Local $hintAsset1 = GUICtrlCreateLabel(T('Example: dcupdater.zip', '示例：dcupdater.zip'), 8, 102, 496, 17)
 	Local $hintAsset2 = GUICtrlCreateLabel(T('With version: dcupdater-[$ver]-win64.zip ([$ver] has no leading v)', '带版本号：dcupdater-[$ver]-win64.zip（[$ver] 不含开头的 v）'), 8, 120, 496, 17)
 	Local $edtAsset = GUICtrlCreateInput($g_assetFile, 8, 140, 496, 21)
-	Local $lblUpdate = GUICtrlCreateLabel(T('Update:', '更新：'), 8, 174, 80, 17)
-	Local $cboUpdate = GUICtrlCreateCombo('', 100, 170, 150, 25, BitOR($CBS_DROPDOWNLIST, $CBS_AUTOHSCROLL))
-	Local $chkOnce = GUICtrlCreateCheckbox(T('Limit update check to once a day', '每天只检查一次更新'), 8, 200, 496, 17)
-	Local $chkDelete = GUICtrlCreateCheckbox(T('Delete downloaded archive after extraction', '解压后删除下载的压缩包'), 8, 228, 496, 17)
-	Local $chkStrip = GUICtrlCreateCheckbox(T('Strip a single root folder from the archive', '自动去掉压缩包的单层根目录'), 8, 256, 496, 17)
-	Local $lblBinPath = GUICtrlCreateLabel(T('Extract path in archive (empty = all):', '指定释放内容路径（默认为空，表示全部）：'), 8, 284, 496, 17)
-	Local $edtBinPath = GUICtrlCreateInput($g_binPath, 8, 304, 496, 21)
-	Local $lblArchiveHint = GUICtrlCreateLabel(T('Archives: extract automatically; other formats: download only.', '压缩包会自动解压升级；其他格式只下载，不处理。'), 8, 334, 496, 17)
-	Local $lblArchiveFormats = GUICtrlCreateLabel(T('Supported: zip, 7z, rar, tar, tar.gz, tar.bz2, tar.xz', '支持：zip、7z、rar、tar、tar.gz、tar.bz2、tar.xz'), 8, 354, 496, 17)
-	Local $chkProxy = GUICtrlCreateCheckbox(T('Use a custom proxy (unchecked: follow the system proxy)', '使用自定义代理（不勾选则跟随系统代理）'), 8, 382, 496, 17)
-	Local $lblProxyAddr = GUICtrlCreateLabel(T('Proxy address:', '代理地址：'), 8, 408, 70, 17)
-	Local $edtProxy = GUICtrlCreateInput($g_proxyServer, 82, 404, 422, 21)
-	Local $hintProxy = GUICtrlCreateLabel(T('Protocol: http:// or socks5://, e.g. socks5://127.0.0.1:1080', '协议：http:// 或 socks5://，例如 socks5://127.0.0.1:1080'), 8, 430, 496, 13)
-	Local $lblLog = GUICtrlCreateLabel(T('Log file:', '日志文件：'), 8, 450, 496, 17)
-	Local $edtLog = GUICtrlCreateInput($g_logFile, 8, 470, 496, 21)
-	Local $btnOk = GUICtrlCreateButton($g_tOKButton, 416, 520, 80, 25, $WS_GROUP)
-	Local $btnCancel = GUICtrlCreateButton($g_tCancelButton, 330, 520, 80, 25, $WS_GROUP)
-	Local $btnHelp = GUICtrlCreateButton($g_tHelpButton, 8, 520, 80, 25, $WS_GROUP)
+	Local $chkDelete = GUICtrlCreateCheckbox(T('Delete downloaded archive after extraction', '解压后删除下载的压缩包'), 8, 172, 496, 17)
+	Local $chkStrip = GUICtrlCreateCheckbox(T('Strip a single root folder from the archive', '自动去掉压缩包的单层根目录'), 8, 200, 496, 17)
+	Local $lblBinPath = GUICtrlCreateLabel(T('Extract path in archive (empty = all):', '指定释放内容路径（默认为空，表示全部）：'), 8, 228, 496, 17)
+	Local $edtBinPath = GUICtrlCreateInput($g_binPath, 8, 248, 496, 21)
+	Local $lblArchiveHint = GUICtrlCreateLabel(T('Archives: extract automatically; other formats: download only.', '压缩包会自动解压升级；其他格式只下载，不处理。'), 8, 278, 496, 17)
+	Local $lblArchiveFormats = GUICtrlCreateLabel(T('Supported: zip, 7z, rar, tar, tar.gz, tar.bz2, tar.xz', '支持：zip、7z、rar、tar、tar.gz、tar.bz2、tar.xz'), 8, 298, 496, 17)
+	Local $chkProxy = GUICtrlCreateCheckbox(T('Use a custom proxy (unchecked: follow the system proxy)', '使用自定义代理（不勾选则跟随系统代理）'), 8, 326, 496, 17)
+	Local $lblProxyAddr = GUICtrlCreateLabel(T('Proxy address:', '代理地址：'), 8, 352, 70, 17)
+	Local $edtProxy = GUICtrlCreateInput($g_proxyServer, 82, 348, 422, 21)
+	Local $hintProxy = GUICtrlCreateLabel(T('Protocol: http:// or socks5://, e.g. socks5://127.0.0.1:1080', '协议：http:// 或 socks5://，例如 socks5://127.0.0.1:1080'), 8, 374, 496, 13)
+	Local $lblLog = GUICtrlCreateLabel(T('Log file:', '日志文件：'), 8, 394, 496, 17)
+	Local $edtLog = GUICtrlCreateInput($g_logFile, 8, 414, 496, 21)
+	Local $btnOk = GUICtrlCreateButton($g_tOKButton, 416, 464, 80, 25, $WS_GROUP)
+	Local $btnCancel = GUICtrlCreateButton($g_tCancelButton, 330, 464, 80, 25, $WS_GROUP)
+	Local $btnHelp = GUICtrlCreateButton($g_tHelpButton, 8, 464, 80, 25, $WS_GROUP)
 	Local $msg = 0
-	Local $updateLabels = ''
-	Local $updateSelection = ''
 
 	GUICtrlSetColor($hintSoftware, 0x666666)
 	GUICtrlSetColor($hintAsset1, 0x666666)
@@ -118,27 +113,12 @@ Func ShowSettings($mode = 'initial')
 	GUICtrlSetTip($chkProxy, T('Unchecked: follow the Windows/IE proxy settings. Checked: use the address below.', '不勾选：跟随 Windows/IE 代理设置；勾选：使用下面的地址。'))
 	GUICtrlSetTip($edtProxy, T('Proxy address. HTTP: http://127.0.0.1:7890 - SOCKS5: socks5://127.0.0.1:1080', '代理地址。HTTP：http://127.0.0.1:7890；SOCKS5：socks5://127.0.0.1:1080'))
 
-	$updateLabels = T('yes|ask|no', '是|询问|否')
-	$updateSelection = $g_update
-	If $g_lang = 'zh' Then
-		Switch $g_update
-			Case 'yes'
-				$updateSelection = '是'
-			Case 'ask'
-				$updateSelection = '询问'
-			Case 'no'
-				$updateSelection = '否'
-		EndSwitch
-	EndIf
-	GUICtrlSetData($cboUpdate, $updateLabels, $updateSelection)
-
 	If $g_proxyMode = 'manual' Then
 		GUICtrlSetState($chkProxy, $GUI_CHECKED)
 	Else
 		GUICtrlSetState($edtProxy, $GUI_DISABLE)
 	EndIf
 
-	If $g_onceADay = 'yes' Then GUICtrlSetState($chkOnce, $GUI_CHECKED)
 	If $g_deleteDownloaded = 'yes' Then GUICtrlSetState($chkDelete, $GUI_CHECKED)
 	If $g_stripRoot = 'yes' Then GUICtrlSetState($chkStrip, $GUI_CHECKED)
 
@@ -173,18 +153,6 @@ Func ShowSettings($mode = 'initial')
 
 	$g_softwareUrl = StringStripWS(GUICtrlRead($edtSoftware), 3)
 	$g_assetFile = StringStripWS(GUICtrlRead($edtAsset), 3)
-	$g_update = GUICtrlRead($cboUpdate)
-	If $g_lang = 'zh' Then
-		Switch $g_update
-			Case '是'
-				$g_update = 'yes'
-			Case '询问'
-				$g_update = 'ask'
-			Case '否'
-				$g_update = 'no'
-		EndSwitch
-	EndIf
-	$g_onceADay = CheckboxValue($chkOnce)
 	$g_deleteDownloaded = CheckboxValue($chkDelete)
 	$g_stripRoot = CheckboxValue($chkStrip)
 	If GUICtrlRead($chkProxy) = $GUI_CHECKED Then
@@ -195,8 +163,6 @@ Func ShowSettings($mode = 'initial')
 	$g_proxyServer = StringStripWS(GUICtrlRead($edtProxy), 3)
 	$g_binPath = StringStripWS(GUICtrlRead($edtBinPath), 3)
 	$g_logFile = StringStripWS(GUICtrlRead($edtLog), 3)
-
-	If $g_update = '' Then $g_update = 'ask'
 
 	; 确定 = save and return. The caller decides whether to continue or exit.
 	SaveSettings()

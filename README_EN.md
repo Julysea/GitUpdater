@@ -131,8 +131,6 @@ You can also add `--settings` at startup to reopen the settings window; "Ok" sav
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `Update` | `ask` | `yes` updates directly, `ask` shows confirmation window, `no` skips checking and updating (exits immediately) |
-| `UpdateOnceADay` | `no` | When `yes`, checks at most once per day; running again on the same day exits immediately |
 | `LogFile` | `gitupdater.log` | Log file path; leave empty to disable logging |
 
 ### `[Internet]`
@@ -179,7 +177,6 @@ Every request (release API and asset download) is made by the embedded libcurl, 
 
 ### Runtime-written state
 
-* `LastUpdateDate`: Date of the last check/update
 * `LastUpdatedVersion`: Tag of the last update, e.g., `v0.24.0-rc.1`
 * `LastUpdatedRepo`: Repository name that `LastUpdatedVersion` belongs to
 * `LastReleaseUrl`: Release page URL of the last update
@@ -268,7 +265,7 @@ Use `--force` to ignore the same tag and force re-download.
 | Argument | Description |
 | --- | --- |
 | `--settings` | Open the settings window; "Ok" saves and exits, "Cancel" exits without saving |
-| `--force` | Ignore "once per day" and same-tag checks, update directly |
+| `--force` | Skip the confirmation window and same-tag checks, update directly |
 
 For example:
 
@@ -285,35 +282,33 @@ GitUpdater.exe --force
 4. Derive process name from the repository name (e.g., `dcupdater` → `dcupdater.exe`), check if the target application is running.
    * If the target application is running → prompt user to close it, exit.
    * If the target file is read-only → prompt user, exit.
-5. If `Update` is not `yes` / `ask`, exit immediately.
-6. If "once per day" is enabled and a check has already been done today, exit immediately.
-7. Detect the release host from the URL and call the matching API:
+5. Detect the release host from the URL and call the matching API:
    * GitHub: `GET https://api.github.com/repos/{owner}/{repo}/releases?per_page=1`
    * Gitea/Forgejo: `GET {site}/api/v1/repos/{owner}/{repo}/releases?limit=1`
    * GitLab: `GET {site}/api/v4/projects/{group%2Frepo}/releases?per_page=1`
    * Take the first entry of the Releases list
-8. Read `tag_name`, the release notes (`body`, or `description` on GitLab), and `assets`; when there are no attachments, use the links from the release notes instead.
-9. Replace `[$ver]` / `[$tag]`, match assets by full file name.
-10. Compare the latest tag with `LastUpdatedVersion` (and verify `LastUpdatedRepo` still matches the configured repository):
-    * Same and no `--force` → show "Already up to date":
-        * "Settings" → open the settings window: "Ok" saves and restarts the check; "Cancel" returns to the "Already up to date" window without a new request
-        * "Close" → exit
-    * Same and with `--force` → continue updating
-    * Different → continue
-11. If an update is needed and `Update=ask`, show the confirmation window:
-    * Display repository, current version, available version, and release notes
-    * Only proceed after clicking "Yes"
-    * Clicking "No" or closing the window exits without downloading
-    * "Settings" → open the settings window: "Ok" saves and re-checks; "Cancel" returns to the confirmation window
-12. Show download progress and download the asset; retry on failure according to `DownloadRetries`.
-13. Process the downloaded file based on extension:
+6. Read `tag_name`, the release notes (`body`, or `description` on GitLab), and `assets`; when there are no attachments, use the links from the release notes instead.
+7. Replace `[$ver]` / `[$tag]`, match assets by full file name.
+8. Compare the latest tag with `LastUpdatedVersion` (and verify `LastUpdatedRepo` still matches the configured repository):
+   * Same and no `--force` → show "Already up to date":
+       * "Settings" → open the settings window: "Ok" saves and restarts the check; "Cancel" returns to the "Already up to date" window without a new request
+       * "Close" → exit
+   * Same and with `--force` → continue updating
+   * Different → continue
+9. If an update is needed, show the confirmation window:
+   * Display repository, current version, available version, and release notes
+   * Only proceed after clicking "Yes"
+   * Clicking "No" or closing the window exits without downloading
+   * "Settings" → open the settings window: "Ok" saves and re-checks; "Cancel" returns to the confirmation window
+10. Show download progress and download the asset; retry on failure according to `DownloadRetries`.
+11. Process the downloaded file based on extension:
     * zip / 7z / rar / tar / tar.gz / tar.bz2 / tar.xz → auto-extract
     * Other formats → download only
-14. Extract the specified path from the archive based on `BinPath` configuration (empty means extract all contents).
-15. Remove old version directories (directories with a different version number).
-16. Write `LastUpdatedVersion` / `LastUpdateDate`, clean up downloaded files according to rules.
-17. Show "Update complete" or "Download complete", wait for user to click "Close" before exiting.
-18. **Does not start the updated application.**
+12. Extract the specified path from the archive based on `BinPath` configuration (empty means extract all contents).
+13. Remove old version directories (directories with a different version number).
+14. Write `LastUpdatedVersion`, clean up downloaded files according to rules.
+15. Show "Update complete" or "Download complete", wait for user to click "Close" before exiting.
+16. **Does not start the updated application.**
 
 ## Notes
 
@@ -328,8 +323,6 @@ GitUpdater.exe --force
 * If installed in protected directories like `Program Files`, you may need to run as administrator.
 * The interface language is automatically selected based on Windows display language; no external translation files.
 * The source file contains Chinese strings and must be saved as **UTF-8 with BOM**.
-* When `Update=no`, no update check is performed; the program exits immediately.
-* When `UpdateOnceADay=yes`, running a second time on the same day exits immediately without a dialog.
 * On download failure, automatic retries are performed; total attempts = `DownloadRetries` + 1.
 * After successful archive extraction, the downloaded file is deleted according to `DeleteDownloadedFiles`.
 * Download-only mode (non-archive formats) always keeps the downloaded file.

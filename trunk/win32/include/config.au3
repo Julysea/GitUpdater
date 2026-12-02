@@ -3,8 +3,6 @@
 ; Configuration (gitupdater.ini) load and save
 ; ---------------------------------------------------------------------------
 Func LoadSettings()
-	$g_update = IniRead($g_iniFile, 'General', 'Update', $g_update)
-	$g_onceADay = IniRead($g_iniFile, 'General', 'UpdateOnceADay', $g_onceADay)
 	$g_logFile = IniRead($g_iniFile, 'General', 'LogFile', $g_logFile)
 
 	$g_softwareUrl = IniRead($g_iniFile, 'Internet', 'SoftwareUrl', $g_softwareUrl)
@@ -28,8 +26,6 @@ Func LoadSettings()
 EndFunc
 
 Func SaveSettings()
-	IniWrite($g_iniFile, 'General', 'Update', $g_update)
-	IniWrite($g_iniFile, 'General', 'UpdateOnceADay', $g_onceADay)
 	IniWrite($g_iniFile, 'General', 'LogFile', $g_logFile)
 
 	IniWrite($g_iniFile, 'Internet', 'SoftwareUrl', $g_softwareUrl)

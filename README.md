@@ -131,8 +131,6 @@ dcupdater-1.5-win64.zip
 
 | 键 | 默认值 | 说明 |
 | --- | --- | --- |
-| `Update` | `ask` | `yes` 直接更新，`ask` 显示确认窗口，`no` 不检查也不更新（直接退出） |
-| `UpdateOnceADay` | `no` | `yes` 时每天最多检查一次；同一天内再次运行直接退出 |
 | `LogFile` | `gitupdater.log` | 日志文件路径；留空则关闭日志 |
 
 ### `[Internet]`
@@ -179,7 +177,6 @@ dcupdater-1.5-win64.zip
 
 ### 运行时写入的状态
 
-* `LastUpdateDate`：最后一次检查/更新的日期
 * `LastUpdatedVersion`：最后一次更新的 tag，例如 `v0.24.0-rc.1`
 * `LastUpdatedRepo`：`LastUpdatedVersion` 所属的仓库名
 * `LastReleaseUrl`：最后一次更新的 Release 页面
@@ -268,7 +265,7 @@ GitUpdater **不解析版本号**，只比较最新 tag 字符串：
 | 参数 | 说明 |
 | --- | --- |
 | `--settings` | 打开设置窗口；点"确定"保存后退出，点"取消"不保存并退出 |
-| `--force` | 忽略"每天只检查一次"和相同 tag 判断，直接更新 |
+| `--force` | 跳过确认窗口和相同 tag 判断，直接更新 |
 
 例如：
 
@@ -285,35 +282,33 @@ GitUpdater.exe --force
 4. 根据仓库名推导进程名（例如 `dcupdater` → `dcupdater.exe`），检查目标程序是否在运行。
    * 如果目标程序正在运行 → 提示用户关闭，退出。
    * 如果目标文件是只读的 → 提示用户，退出。
-5. 如果 `Update` 不是 `yes` / `ask`，直接退出。
-6. 如果启用了"每天只检查一次"，并且今天已经检查过，直接退出。
-7. 按网址识别发布平台，调用对应 API：
+5. 按网址识别发布平台，调用对应 API：
    * GitHub：`GET https://api.github.com/repos/{owner}/{repo}/releases?per_page=1`
    * Gitea/Forgejo：`GET {站点}/api/v1/repos/{owner}/{repo}/releases?limit=1`
    * GitLab：`GET {站点}/api/v4/projects/{group%2Frepo}/releases?per_page=1`
    * 取 Releases 列表第一条
-8. 读取 `tag_name`、更新说明（`body`，GitLab 为 `description`）和 `assets`；没有附件时改用更新说明里的下载链接。
-9. 替换 `[$ver]` / `[$tag]`，按完整文件名匹配资源。
-10. 比较最新 tag 与 `LastUpdatedVersion`（并校验 `LastUpdatedRepo` 是否仍是当前仓库）：
-    * 相同且没有 `--force` → 显示"当前已是最新版本"：
-        * 点"重新定义配置" → 打开设置窗口：点"确定"保存后重新开始检查，点"取消"返回"当前已是最新版本"窗口（不重新请求）
-        * 点"关闭" → 退出
-    * 相同且有 `--force` → 继续更新
-    * 不同 → 继续
-11. 如果需要更新且 `Update=ask`，显示确认窗口：
-    * 展示仓库、当前版本、可用版本、更新内容
-    * 只有点"是"才继续
-    * 点"否"或关闭窗口则退出，不下载
-    * 点"重新定义配置" → 打开设置窗口：点"确定"保存后重新检查，点"取消"返回确认窗口
-12. 显示下载进度并下载资源，失败时按 `DownloadRetries` 重试。
-13. 根据扩展名处理下载文件：
+6. 读取 `tag_name`、更新说明（`body`，GitLab 为 `description`）和 `assets`；没有附件时改用更新说明里的下载链接。
+7. 替换 `[$ver]` / `[$tag]`，按完整文件名匹配资源。
+8. 比较最新 tag 与 `LastUpdatedVersion`（并校验 `LastUpdatedRepo` 是否仍是当前仓库）：
+   * 相同且没有 `--force` → 显示"当前已是最新版本"：
+       * 点"重新定义配置" → 打开设置窗口：点"确定"保存后重新开始检查，点"取消"返回"当前已是最新版本"窗口（不重新请求）
+       * 点"关闭" → 退出
+   * 相同且有 `--force` → 继续更新
+   * 不同 → 继续
+9. 如果需要更新，显示确认窗口：
+   * 展示仓库、当前版本、可用版本、更新内容
+   * 只有点"是"才继续
+   * 点"否"或关闭窗口则退出，不下载
+   * 点"重新定义配置" → 打开设置窗口：点"确定"保存后重新检查，点"取消"返回确认窗口
+10. 显示下载进度并下载资源，失败时按 `DownloadRetries` 重试。
+11. 根据扩展名处理下载文件：
     * zip / 7z / rar / tar / tar.gz / tar.bz2 / tar.xz → 自动解压
     * 其他格式 → 只下载
-14. 根据 `BinPath` 配置，从压缩包中提取指定路径的内容（留空则提取全部内容）。
-15. 删除旧版本目录（版本号不同的目录）。
-16. 写入 `LastUpdatedVersion` / `LastUpdateDate`，按规则清理下载文件。
-17. 显示"更新完成"或"下载完成"，等待用户点击"关闭"后退出。
-18. **不启动被更新的软件。**
+12. 根据 `BinPath` 配置，从压缩包中提取指定路径的内容（留空则提取全部内容）。
+13. 删除旧版本目录（版本号不同的目录）。
+14. 写入 `LastUpdatedVersion`，按规则清理下载文件。
+15. 显示"更新完成"或"下载完成"，等待用户点击"关闭"后退出。
+16. **不启动被更新的软件。**
 
 ## 注意事项
 
@@ -328,8 +323,6 @@ GitUpdater.exe --force
 * 如果安装在 `Program Files` 等受保护目录，可能需要以管理员身份运行。
 * 界面语言根据 Windows 显示语言自动选择，没有外部翻译文件。
 * 中文源码必须保存为 UTF-8 with BOM。
-* `Update=no` 时不检查更新，直接退出。
-* `UpdateOnceADay=yes` 时，同一天内第二次运行直接退出，不弹窗。
 * 下载失败时自动重试，总尝试次数 = `DownloadRetries` + 1。
 * 压缩包解压成功后，根据 `DeleteDownloadedFiles` 决定是否删除下载文件。
 * 只下载模式（非压缩包）始终保留下载文件。

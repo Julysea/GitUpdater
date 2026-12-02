@@ -74,8 +74,6 @@ Global $g_softwareUrl = ''
 Global $g_assetFile = ''
 Global $g_installDir = '@ScriptDir'
 Global $g_processName = ''
-Global $g_update = 'ask'
-Global $g_onceADay = 'no'
 Global $g_deleteDownloaded = 'yes'
 Global $g_stripRoot = 'yes'
 Global $g_binPath = ''
@@ -144,8 +142,6 @@ EndFunc
 Func Main()
 	Local $firstRun = Not FileExists($g_iniFile)
 	Local $settingsOnly = StringInStr($CmdLineRaw, '--settings') > 0
-	Local $lastDate = ''
-	Local $days = 0
 	Local $targetExe = ''
 	Local $json = ''
 	Local $tag = ''
@@ -186,8 +182,6 @@ Func Main()
 		EndIf
 	EndIf
 
-	If $g_force Then $g_update = 'yes'
-
 	$g_processName = GetProcessName($g_softwareUrl)
 	$g_installPath = ResolveDir($g_installDir)
 	If Not FolderExists($g_installPath) Then
@@ -202,23 +196,6 @@ Func Main()
 	If Not IsDirWritable($g_installPath) Then
 		FatalError(T('The install folder is not writable:', '安装目录不可写：') & @CRLF & $g_installPath & @CRLF & @CRLF & T('Move GitUpdater to a writable folder or run it as administrator.', '请把 GitUpdater 放到可写目录，或以管理员身份运行。'))
 		CancelExit()
-	EndIf
-
-	If $g_update <> 'yes' And $g_update <> 'ask' Then
-		LogW('Update is disabled (Update=' & $g_update & ')')
-		okExit()
-	EndIf
-
-	; Return early when the update check already ran today.
-	If $g_onceADay = 'yes' And Not $g_force Then
-		$lastDate = IniRead($g_iniFile, 'General', 'LastUpdateDate', '')
-		If $lastDate <> '' Then
-			$days = _DateDiff('d', $lastDate, _NowCalcDate())
-			If @error = 0 And $days < 1 Then
-				LogW('Already checked today: ' & $lastDate)
-				okExit()
-			EndIf
-		EndIf
 	EndIf
 
 	; Do not update while the application is running.
@@ -288,11 +265,10 @@ Func Main()
 			EndIf
 			$noUpdateChoice = ShowNoUpdate($tag)
 		WEnd
-		IniWrite($g_iniFile, 'General', 'LastUpdateDate', _NowCalcDate())
 		okExit()
 	EndIf
 
-	If $g_update = 'ask' And Not $g_force And Not $g_updateApproved Then
+	If Not $g_force And Not $g_updateApproved Then
 		$currentText = $lastVersion
 		If $currentText = '' Then
 			If $g_processName <> '' And FileExists($g_installPath & $g_processName) Then
@@ -311,13 +287,12 @@ Func Main()
 			$confirmResult = ConfirmUpdate($g_softwareUrl, $currentText, $tag, $releaseBody)
 		WEnd
 		If $confirmResult = 'yes' Then
-			; Continue this run instead of restarting: a restart would load
-			; Update=ask again and show the same prompt in an endless loop.
+			; Continue this run instead of restarting: a restart would show
+			; the same confirmation prompt again in an endless loop.
 			LogW('Update confirmed by user')
 			$g_updateApproved = True
 		Else
 			LogW('Update declined by user')
-			IniWrite($g_iniFile, 'General', 'LastUpdateDate', _NowCalcDate())
 			okExit()
 		EndIf
 	EndIf
@@ -360,7 +335,6 @@ Func Main()
 		WEnd
 		If $assetChoice <> 'yes' Then
 			LogW('Closest asset declined by user: ' & $assets[$assetIndex][0])
-			IniWrite($g_iniFile, 'General', 'LastUpdateDate', _NowCalcDate())
 			okExit()
 		EndIf
 		LogW('Closest asset accepted by user: ' & $assets[$assetIndex][0])
@@ -400,7 +374,6 @@ Func Main()
 	EndIf
 	If $g_statusCompleteValue <> 0 Then GUICtrlSetData($g_statusCompleteValue, '100 %')
 	If $g_statusCloseButton <> 0 Then GUICtrlSetData($g_statusCloseButton, $g_tCloseButton)
-	IniWrite($g_iniFile, 'General', 'LastUpdateDate', _NowCalcDate())
 	IniWrite($g_iniFile, 'General', 'LastUpdatedVersion', $tag)
 	IniWrite($g_iniFile, 'General', 'LastUpdatedRepo', GetSoftwareName($g_softwareUrl))
 	If $releaseUrl <> '' Then IniWrite($g_iniFile, 'General', 'LastReleaseUrl', $releaseUrl)

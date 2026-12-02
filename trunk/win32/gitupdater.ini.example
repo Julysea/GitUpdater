@@ -26,8 +26,6 @@
 ; tar.bz2, tar.xz). Other files are downloaded only and kept.
 
 [General]
-Update=ask
-UpdateOnceADay=no
 LogFile=gitupdater.log
 
 [Internet]

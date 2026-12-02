@@ -53,8 +53,6 @@
   <tr><th>Item</th><th>Description</th></tr>
   <tr><td>Repository URL</td><td><b>Required.</b> GitHub, Gitea/Forgejo (including Codeberg and self-hosted instances) and GitLab are supported, e.g. <code>https://github.com/doublecmd/dcupdater</code>. A Releases page URL can be pasted as is; the host is detected automatically and the <b>first</b> entry of the Releases list is used.</td></tr>
   <tr><td>Asset file</td><td><b>Required.</b> Name of the release asset to download, identical to the published file name (case-insensitive). Version placeholders are supported, see <a href="#asset">section 3</a>.</td></tr>
-  <tr><td>Update</td><td><code>Yes</code>: update immediately when a new version exists; <code>Ask</code>: show a confirmation window first (default); <code>No</code>: do not check or update, exit immediately.</td></tr>
-  <tr><td>Limit update check to once a day</td><td>When enabled, further runs on the same day exit immediately to avoid extra requests to the release host.</td></tr>
   <tr><td>Delete downloaded archive after extraction</td><td>Deletes the downloaded file after a successful extraction. Download-only mode (non-archive formats) always keeps the file.</td></tr>
   <tr><td>Strip a single root folder from the archive</td><td>When the archive contains exactly one top-level folder, its contents are copied directly into the install folder instead of nesting it.</td></tr>
   <tr><td>Extract path in archive</td><td>Extract only one subfolder of the archive; empty means everything. See <a href="#binpath">section 4</a>.</td></tr>
@@ -105,7 +103,7 @@
 <table>
   <tr><th>Argument</th><th>Description</th></tr>
   <tr><td><code>--settings</code></td><td>Open the settings window; OK saves and exits, Cancel exits without saving</td></tr>
-  <tr><td><code>--force</code></td><td>Ignore the once-a-day limit and the same-tag check, update immediately</td></tr>
+  <tr><td><code>--force</code></td><td>Skip the confirmation window and the same-tag check, update immediately</td></tr>
 </table>
 <pre>GitUpdater.exe --settings
 GitUpdater.exe --force</pre>
@@ -114,8 +112,6 @@ GitUpdater.exe --force</pre>
 <p>Located next to <code>GitUpdater.exe</code> and created when settings are saved for the first time. In addition to the settings window items, these keys are supported:</p>
 <table>
   <tr><th>Section / key</th><th>Default</th><th>Description</th></tr>
-  <tr><td><code>[General] Update</code></td><td><code>ask</code></td><td><code>yes</code> / <code>ask</code> / <code>no</code></td></tr>
-  <tr><td><code>[General] UpdateOnceADay</code></td><td><code>no</code></td><td>Check at most once a day</td></tr>
   <tr><td><code>[General] LogFile</code></td><td><code>gitupdater.log</code></td><td>Log path, empty disables logging</td></tr>
   <tr><td><code>[Internet] SoftwareUrl</code></td><td>empty</td><td>Repository URL</td></tr>
   <tr><td><code>[Internet] AssetFile</code></td><td>empty</td><td>Asset file name</td></tr>
@@ -129,7 +125,7 @@ GitUpdater.exe --force</pre>
   <tr><td><code>[Extract] BinPath</code></td><td>empty</td><td>Extract only the given path from the archive</td></tr>
   <tr><td><code>[Error] SupressInetRead</code></td><td><code>no</code></td><td><code>yes</code> silences network error dialogs</td></tr>
 </table>
-<p>At runtime <code>LastUpdateDate</code>, <code>LastUpdatedVersion</code>, <code>LastUpdatedRepo</code> and <code>LastReleaseUrl</code> are written and used for version comparison.</p>
+<p>At runtime <code>LastUpdatedVersion</code>, <code>LastUpdatedRepo</code> and <code>LastReleaseUrl</code> are written and used for version comparison.</p>
 
 <h3>Proxy protocols</h3>
 <p>All requests (release API and asset download) go through the embedded libcurl, so there is only one proxy setting. The protocol is taken from the scheme:</p>
