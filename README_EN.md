@@ -39,6 +39,7 @@ It reads the latest release from the release host, downloads the specified relea
 GitUpdater/
   README.md
   README_EN.md
+  build.ps1                 ; Build script (cleans build/, compiles, outputs GitUpdater.exe)
   gitupdater.ico            ; Application icon
   trunk/win32/
     GitUpdater.au3          ; Entry script (globals, Main)
@@ -47,14 +48,17 @@ GitUpdater/
       log.au3               ; Logging, error dialogs, exit
       helpers.au3           ; Path, folder and process helpers
       config.au3            ; Configuration load/save (gitupdater.ini)
-      http.au3              ; HTTP client (WinHttp)
+      net.au3               ; Network layer (libcurl: release API requests and asset download, proxy)
+      http.au3              ; HTTP client wrapper (headers, token, logging)
       json.au3              ; JSON reading
       gitsource.au3         ; Repository URL parsing, host detection and release info
       assets.au3            ; Release asset name matching
       download.au3          ; Download and progress window
       archive.au3           ; Extraction and file installation
       ui.au3                ; Settings, confirmation and status windows
-    README.txt
+    lib/                    ; Embedded libcurl (packed into the exe at build time, unpacked to %TEMP% at runtime)
+      libcurl-x64.dll
+      LICENSE-curl.txt
     help_zh.html            ; Chinese help page source, embedded into the exe (extracted to %TEMP% when shown)
     help_en.html            ; English help page source, embedded into the exe (chosen by the UI language)
     gitupdater.ini.example  ; Configuration example

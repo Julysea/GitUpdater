@@ -39,6 +39,7 @@ GitUpdater 是一个受 [DCUpdater](../dcupdater) 启发的 Windows Releases 更
 GitUpdater/
   README.md
   README_EN.md
+  build.ps1                 ; 构建脚本（清理 build/、编译、输出 GitUpdater.exe）
   gitupdater.ico            ; Application icon
   trunk/win32/
     GitUpdater.au3          ; 入口脚本（全局变量、Main）
@@ -47,14 +48,17 @@ GitUpdater/
       log.au3               ; 日志、错误提示、退出
       helpers.au3           ; 路径/目录/进程辅助函数
       config.au3            ; 配置读写（gitupdater.ini）
-      http.au3              ; HTTP 请求（WinHttp）
+      net.au3               ; 网络层（libcurl：Release API 请求与资源下载、代理）
+      http.au3              ; HTTP 客户端封装（请求头、Token、日志）
       json.au3              ; JSON 读取
       gitsource.au3         ; 仓库地址解析、平台识别与 Release 信息
       assets.au3            ; 资源文件名匹配
       download.au3          ; 下载与进度窗口
       archive.au3           ; 解压与文件安装
       ui.au3                ; 设置/确认/状态窗口
-    README.txt
+    lib/                    ; 内嵌的 libcurl（编译时打包进 exe，运行时释放到 %TEMP%）
+      libcurl-x64.dll
+      LICENSE-curl.txt
     help_zh.html            ; 中文帮助页源码，编译时内嵌进 exe（显示时释放到 %TEMP%）
     help_en.html            ; 英文帮助页源码，编译时内嵌进 exe（按系统界面语言选择）
     gitupdater.ini.example  ; Configuration example
