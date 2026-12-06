@@ -328,20 +328,20 @@ Func Main()
 			LogW('Asset selected by user: ' & $assets[$assetIndex][0])
 		Else
 			LogW('No exact asset. Closest match: ' & $assets[$assetIndex][0] & ' (' & Round($nearScore) & '%)')
-			$assetChoice = ConfirmAsset($g_assetFile, $resolvedAsset, $assets[$assetIndex][0], $nearScore, $tag, $releaseBody, $assets)
+			$assetChoice = ConfirmAsset($g_assetFile, $resolvedAsset, $assets[$assetIndex][0], $nearScore, $tag, $releaseBody, $assets, $assetIndex)
 			While $assetChoice = 'settings'
 				LogW('Redefining configuration from asset prompt')
 				If RedefineSettings() = 'ok' Then
 					Main()
 					okExit()
 				EndIf
-				$assetChoice = ConfirmAsset($g_assetFile, $resolvedAsset, $assets[$assetIndex][0], $nearScore, $tag, $releaseBody, $assets)
+				$assetChoice = ConfirmAsset($g_assetFile, $resolvedAsset, $assets[$assetIndex][0], $nearScore, $tag, $releaseBody, $assets, $assetIndex)
 			WEnd
 			If $assetChoice <> 'yes' Then
 				LogW('Closest asset declined by user: ' & $assets[$assetIndex][0])
 				okExit()
 			EndIf
-			LogW('Closest asset accepted by user: ' & $assets[$assetIndex][0])
+			LogW('Asset accepted by user: ' & $assets[$assetIndex][0])
 		EndIf
 	EndIf
 

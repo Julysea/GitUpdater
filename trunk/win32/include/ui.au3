@@ -7,7 +7,6 @@
 #include <StaticConstants.au3>
 #include <WindowsConstants.au3>
 #include <ComboConstants.au3>
-#include <ListBoxConstants.au3>
 
 Func CheckboxValue($ctrl)
 	If GUICtrlRead($ctrl) = $GUI_CHECKED Then Return 'yes'
@@ -19,15 +18,6 @@ Func PrepareNotes($notes)
 	$notes = StringRegExpReplace($notes, "\r?\n", @CRLF)
 	If StringLen($notes) > 50000 Then $notes = StringLeft($notes, 50000) & @CRLF & '...'
 	Return $notes
-EndFunc
-
-Func BuildAssetList($assets)
-	Local $result = ''
-	Local $i = 0
-	For $i = 0 To UBound($assets) - 1
-		$result &= '  - ' & $assets[$i][0] & @CRLF
-	Next
-	Return $result
 EndFunc
 
 Func WaitForStatusClose()
@@ -207,26 +197,44 @@ Func ConfirmUpdate($repo, $current, $version, $notes)
 	WEnd
 EndFunc
 
-Func ConfirmAsset($configured, $resolved, $matched, $score, $version, $notes, $assets)
+; Shown when the configured file name was not found but a close candidate
+; exists. A checkbox decides what the Download button uses: unchecked (the
+; default) downloads the closest file; ticked downloads the file selected in
+; the list. $picked receives the index of the asset to download.
+; Returns 'yes', 'settings' or 'no'.
+Func ConfirmAsset($configured, $resolved, $matched, $score, $version, $notes, $assets, ByRef $picked)
 	Local $form = GUICreate('GitUpdater - ' & GetSoftwareName($g_softwareUrl), 520, 520)
 	Local $lblTitle = GUICtrlCreateLabel(T('The configured file name was not found in this release.', '该 Release 中没有配置的文件名。'), 8, 10, 496, 17)
-	Local $lblQuestion = GUICtrlCreateLabel(T('Download the closest file instead?', '是否下载名称最接近的文件？'), 8, 32, 496, 17)
+	Local $lblQuestion = GUICtrlCreateLabel(T('Download the closest file, or tick the box to pick another one:', '下载名称最接近的文件，或勾选下面的复选框自行选择：'), 8, 32, 496, 17)
 	Local $lblVersion = GUICtrlCreateLabel(T('Available: ', '可用版本：') & $version, 8, 58, 496, 17)
 	Local $lblConfigured = GUICtrlCreateLabel(T('Configured file: ', '配置的文件：') & $configured, 8, 80, 496, 17)
 	Local $lblResolved = GUICtrlCreateLabel(T('Looked for: ', '查找的文件：') & $resolved, 8, 102, 496, 17)
 	Local $lblMatched = GUICtrlCreateLabel(T('Closest file: ', '最接近的文件：') & $matched, 8, 124, 496, 17)
 	Local $lblScore = GUICtrlCreateLabel(T('Similarity: ', '相似度：') & Round($score) & ' %', 8, 146, 496, 17)
-	Local $lblFiles = GUICtrlCreateLabel(T('Available files:', '可用文件：'), 8, 174, 496, 17)
-	Local $editFiles = GUICtrlCreateEdit(BuildAssetList($assets), 8, 196, 496, 248, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_AUTOHSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_HSCROLL, $WS_VSCROLL))
+	GUICtrlSetColor($lblScore, 0x0000CC)
+	GUICtrlSetFont($lblScore, -1, 700)
+	Local $chkPick = GUICtrlCreateCheckbox(T('Download the file I select in the list', '下载我在列表中选择的内容'), 8, 172, 496, 17)
+	Local $lblFiles = GUICtrlCreateLabel(T('Available files:', '可用文件：'), 8, 196, 496, 17)
+	Local $listFiles = GUICtrlCreateList('', 8, 218, 496, 226)
 	Local $btnSettings = GUICtrlCreateButton($g_tSettingsButton, 202, 460, 120, 25, $WS_GROUP)
-	Local $btnYes = GUICtrlCreateButton($g_tYesButton, 416, 460, 80, 25, $WS_GROUP)
-	Local $btnNo = GUICtrlCreateButton($g_tNoButton, 330, 460, 80, 25, $WS_GROUP)
+	Local $btnDownload = GUICtrlCreateButton(T('&Download', '下载(&D)'), 416, 460, 80, 25, $WS_GROUP)
+	Local $btnCancel = GUICtrlCreateButton($g_tCancelButton, 330, 460, 80, 25, $WS_GROUP)
 	Local $msg = 0
+	Local $i = 0
+
+	For $i = 0 To UBound($assets) - 1
+		GUICtrlSetData($listFiles, $assets[$i][0] & '|')
+	Next
+	; The list is only usable when the checkbox is ticked. The grey background
+	; makes the disabled state obvious at a glance.
+	GUICtrlSetState($listFiles, $GUI_DISABLE)
+	GUICtrlSetBkColor($listFiles, 0xE1E1E1)
 
 	GUICtrlSetColor($lblQuestion, 0x0000AA)
 	GUICtrlSetTip($lblMatched, $matched)
+	GUICtrlSetTip($chkPick, T('Unchecked: download the closest file. Ticked: download the file selected in the list.', '不勾选：下载最接近的文件；勾选：下载在列表中选中的文件。'))
 	GUICtrlSetTip($btnSettings, T('Redefine the asset file name, then check for updates again', '重新定义资源文件名，然后重新检查更新'))
-	GUICtrlSetState($btnYes, $GUI_FOCUS)
+	GUICtrlSetTip($btnDownload, T('Download the closest file, or the selected file when the box is ticked', '下载最接近的文件；勾选复选框时下载选中的文件'))
 	GUISetState(@SW_SHOW, $form)
 	WinActivate($form)
 
@@ -234,12 +242,51 @@ Func ConfirmAsset($configured, $resolved, $matched, $score, $version, $notes, $a
 		$msg = GUIGetMsg()
 		If $msg <> 0 Then
 			Switch $msg
-				Case $GUI_EVENT_CLOSE, $btnNo
+				Case $GUI_EVENT_CLOSE, $btnCancel
 					GUIDelete($form)
 					Return 'no'
-				Case $btnYes
+				Case $btnDownload
+					$picked = -1
+					If GUICtrlRead($chkPick) = $GUI_CHECKED Then
+						; Use the file selected in the list. Read the selected
+						; text (always matches what the user sees) and resolve
+						; it back to the asset index by name.
+						Local $selText = StringStripWS(GUICtrlRead($listFiles), 3)
+						For $i = 0 To UBound($assets) - 1
+							If StringLower($assets[$i][0]) = StringLower($selText) Then
+								$picked = $i
+								ExitLoop
+							EndIf
+						Next
+						If $picked = -1 Then
+							MsgBox($MB_ICONWARNING, 'GitUpdater', T('Please select a file in the list first.', '请先在列表中选择文件。'))
+							ContinueLoop
+						EndIf
+					Else
+						; Use the closest file (highest similarity).
+						For $i = 0 To UBound($assets) - 1
+							If StringLower($assets[$i][0]) = StringLower($matched) Then
+								$picked = $i
+								ExitLoop
+							EndIf
+						Next
+						If $picked = -1 Then
+							MsgBox($MB_ICONWARNING, 'GitUpdater', T('Could not determine which file to download.', '无法确定要下载的文件。'))
+							ContinueLoop
+						EndIf
+					EndIf
 					GUIDelete($form)
 					Return 'yes'
+				Case $chkPick
+					; Enable the list and turn it white only while ticked;
+					; grey background when disabled.
+					If GUICtrlRead($chkPick) = $GUI_CHECKED Then
+						GUICtrlSetState($listFiles, $GUI_ENABLE)
+						GUICtrlSetBkColor($listFiles, 0xFFFFFF)
+					Else
+						GUICtrlSetState($listFiles, $GUI_DISABLE)
+						GUICtrlSetBkColor($listFiles, 0xE1E1E1)
+					EndIf
 				Case $btnSettings
 					GUIDelete($form)
 					Return 'settings'
@@ -271,7 +318,6 @@ Func PickAssetFromList($configured, $resolved, $version, $assets, ByRef $picked)
 		GUICtrlSetData($listFiles, $assets[$i][0] & '|')
 	Next
 	GUICtrlSetState($listFiles, $GUI_FOCUS)
-	GUICtrlSendMsg($listFiles, $LB_SETCURSEL, 0, 0)
 
 	GUICtrlSetColor($lblQuestion, 0x0000AA)
 	GUICtrlSetTip($btnSettings, T('Redefine the asset file name, then check for updates again', '重新定义资源文件名，然后重新检查更新'))
@@ -287,8 +333,17 @@ Func PickAssetFromList($configured, $resolved, $version, $assets, ByRef $picked)
 					GUIDelete($form)
 					Return 'no'
 				Case $btnDownload
-					$picked = GUICtrlSendMsg($listFiles, $LB_GETCURSEL, 0, 0)
-					If $picked = $LB_ERR Then
+					; Resolve the selected file by its text (always matches what
+					; the user sees) back to the asset index by name.
+					Local $selText = StringStripWS(GUICtrlRead($listFiles), 3)
+					$picked = -1
+					For $i = 0 To UBound($assets) - 1
+						If StringLower($assets[$i][0]) = StringLower($selText) Then
+							$picked = $i
+							ExitLoop
+						EndIf
+					Next
+					If $picked = -1 Then
 						MsgBox($MB_ICONWARNING, 'GitUpdater', T('Please select a file first.', '请先选择一个文件。'))
 						ContinueLoop
 					EndIf
