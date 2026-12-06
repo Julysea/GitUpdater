@@ -71,7 +71,7 @@
 <p>When no exact match exists:</p>
 <ul>
   <li>The closest asset with the same extension is suggested and you are asked to confirm the download;</li>
-  <li>If nothing is close enough, all available assets are listed and the program exits with an error.</li>
+  <li>If nothing is close enough, all available assets are listed and you can pick one to download.</li>
 </ul>
 <p>Both the confirmation and “already up to date” windows offer “Settings”: OK saves and re-checks immediately, Cancel returns to the previous window.</p>
 
@@ -143,7 +143,7 @@ GitUpdater.exe --force</pre>
 <h3>“Could not read release information”</h3>
 <p>Check network, proxy and the repository URL; the log records the detected provider, the API URL and the HTTP status. When a release has no attached assets and links the files from its notes instead, those links are used automatically. Anonymous GitHub API access is rate limited, so retry later.</p>
 <h3>“No release asset matched the configured file name”</h3>
-<p>Compare the name with the Releases page. Remember that <code>[$ver]</code> has no leading <code>v</code>, and check case and extension.</p>
+<p>The program lists all assets of the release; select one in the list to download it, or use “Settings” to fix the configured file name. When comparing with the Releases page, remember that <code>[$ver]</code> has no leading <code>v</code>, and check case and extension.</p>
 <h3>“is running” / read-only file</h3>
 <p>Close the application being updated first. For read-only files, clear the read-only attribute or run as administrator.</p>
 <h3>Wrong folder layout after updating</h3>

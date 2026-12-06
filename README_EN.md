@@ -229,7 +229,7 @@ AssetFile=myapp-[$tag].zip
 
 * File name matching is case-insensitive.
 * Must exactly match the asset file name in the release (after placeholder replacement).
-* If not filled in or no match is found after replacement, a list of available assets is shown; when a closest file name is found, a window asks whether to download it.
+* If not filled in or no match is found after replacement, a list of available assets is shown and you can pick one to download; when a closest file name is found, a window asks whether to download it.
 * The asset confirmation window offers "Settings" to change the asset name: "Ok" saves and re-checks, "Cancel" returns to that window.
 * No automatic selection; no built-in repository rules.
 * **Note**: `[$ver]` does **not** include the leading `v` after replacement. If the actual asset filename contains a `v` (e.g., `TriliumNotes-v0.107.0-windows-x64.zip`), write it as `TriliumNotes-v[$ver]-windows-x64.zip`; otherwise it resolves to `TriliumNotes-0.107.0-windows-x64.zip` and fails to match.

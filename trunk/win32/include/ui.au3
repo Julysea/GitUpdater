@@ -7,6 +7,7 @@
 #include <StaticConstants.au3>
 #include <WindowsConstants.au3>
 #include <ComboConstants.au3>
+#include <ListBoxConstants.au3>
 
 Func CheckboxValue($ctrl)
 	If GUICtrlRead($ctrl) = $GUI_CHECKED Then Return 'yes'
@@ -237,6 +238,60 @@ Func ConfirmAsset($configured, $resolved, $matched, $score, $version, $notes, $a
 					GUIDelete($form)
 					Return 'no'
 				Case $btnYes
+					GUIDelete($form)
+					Return 'yes'
+				Case $btnSettings
+					GUIDelete($form)
+					Return 'settings'
+			EndSwitch
+		EndIf
+	WEnd
+EndFunc
+
+; Shown when the configured file name matches nothing in the release and no
+; close candidate exists. The user picks one of the available assets to
+; download. $picked receives the index of the selected asset.
+; Returns 'yes', 'settings' or 'no'.
+Func PickAssetFromList($configured, $resolved, $version, $assets, ByRef $picked)
+	Local $form = GUICreate('GitUpdater - ' & GetSoftwareName($g_softwareUrl), 520, 520)
+	Local $lblTitle = GUICtrlCreateLabel(T('No release asset matched the configured file name.', '没有找到匹配的资源文件。'), 8, 10, 496, 17)
+	Local $lblQuestion = GUICtrlCreateLabel(T('Select a file to download from the list below:', '请在下面的列表中选择一个文件下载：'), 8, 32, 496, 17)
+	Local $lblVersion = GUICtrlCreateLabel(T('Available: ', '可用版本：') & $version, 8, 58, 496, 17)
+	Local $lblConfigured = GUICtrlCreateLabel(T('Configured file: ', '配置的文件：') & $configured, 8, 80, 496, 17)
+	Local $lblResolved = GUICtrlCreateLabel(T('Looked for: ', '查找的文件：') & $resolved, 8, 102, 496, 17)
+	Local $lblFiles = GUICtrlCreateLabel(T('Available files:', '可用文件：'), 8, 130, 496, 17)
+	Local $listFiles = GUICtrlCreateList('', 8, 152, 496, 292)
+	Local $btnSettings = GUICtrlCreateButton($g_tSettingsButton, 202, 460, 120, 25, $WS_GROUP)
+	Local $btnDownload = GUICtrlCreateButton(T('&Download', '下载(&D)'), 416, 460, 80, 25, $WS_GROUP)
+	Local $btnCancel = GUICtrlCreateButton($g_tCancelButton, 330, 460, 80, 25, $WS_GROUP)
+	Local $msg = 0
+	Local $i = 0
+
+	For $i = 0 To UBound($assets) - 1
+		GUICtrlSetData($listFiles, $assets[$i][0] & '|')
+	Next
+	GUICtrlSetState($listFiles, $GUI_FOCUS)
+	GUICtrlSendMsg($listFiles, $LB_SETCURSEL, 0, 0)
+
+	GUICtrlSetColor($lblQuestion, 0x0000AA)
+	GUICtrlSetTip($btnSettings, T('Redefine the asset file name, then check for updates again', '重新定义资源文件名，然后重新检查更新'))
+	GUICtrlSetTip($btnDownload, T('Download the selected file', '下载选中的文件'))
+	GUISetState(@SW_SHOW, $form)
+	WinActivate($form)
+
+	While True
+		$msg = GUIGetMsg()
+		If $msg <> 0 Then
+			Switch $msg
+				Case $GUI_EVENT_CLOSE, $btnCancel
+					GUIDelete($form)
+					Return 'no'
+				Case $btnDownload
+					$picked = GUICtrlSendMsg($listFiles, $LB_GETCURSEL, 0, 0)
+					If $picked = $LB_ERR Then
+						MsgBox($MB_ICONWARNING, 'GitUpdater', T('Please select a file first.', '请先选择一个文件。'))
+						ContinueLoop
+					EndIf
 					GUIDelete($form)
 					Return 'yes'
 				Case $btnSettings

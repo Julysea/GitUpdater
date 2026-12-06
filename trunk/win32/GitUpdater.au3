@@ -153,14 +153,11 @@ Func Main()
 	Local $currentText = ''
 	Local $assets = 0
 	Local $assetIndex = -1
-	Local $available = ''
-	Local $i = 0
 	Local $assetName = ''
 	Local $assetUrl = ''
 	Local $assetSize = 0
 	Local $assetFile = ''
 	Local $resolvedAsset = ''
-	Local $assetInfo = ''
 	Local $assetChoice = ''
 	Local $willProcess = False
 
@@ -313,31 +310,39 @@ Func Main()
 		Local $nearScore = 0
 		$assetIndex = FindClosestAsset($assets, $resolvedAsset, $nearScore)
 		If $assetIndex = -1 Then
-			$available = ''
-			For $i = 0 To UBound($assets) - 1
-				$available &= @CRLF & '  - ' & $assets[$i][0]
-			Next
-			$assetInfo = $g_assetFile
-			If $resolvedAsset <> $g_assetFile Then $assetInfo &= ' -> ' & $resolvedAsset
-			FatalError(T('No release asset matched the configured file name:', '没有找到匹配的资源文件：') & @CRLF & $assetInfo & @CRLF & @CRLF & T('Available assets:', '可用资源：') & $available)
-			okExit()
-		EndIf
-
-		LogW('No exact asset. Closest match: ' & $assets[$assetIndex][0] & ' (' & Round($nearScore) & '%)')
-		$assetChoice = ConfirmAsset($g_assetFile, $resolvedAsset, $assets[$assetIndex][0], $nearScore, $tag, $releaseBody, $assets)
-		While $assetChoice = 'settings'
-			LogW('Redefining configuration from asset prompt')
-			If RedefineSettings() = 'ok' Then
-				Main()
+			; Nothing matches and no close candidate exists: let the user pick
+			; one of the available assets to download.
+			$assetChoice = PickAssetFromList($g_assetFile, $resolvedAsset, $tag, $assets, $assetIndex)
+			While $assetChoice = 'settings'
+				LogW('Redefining configuration from asset picker')
+				If RedefineSettings() = 'ok' Then
+					Main()
+					okExit()
+				EndIf
+				$assetChoice = PickAssetFromList($g_assetFile, $resolvedAsset, $tag, $assets, $assetIndex)
+			WEnd
+			If $assetChoice <> 'yes' Then
+				LogW('Asset selection canceled by user')
 				okExit()
 			EndIf
+			LogW('Asset selected by user: ' & $assets[$assetIndex][0])
+		Else
+			LogW('No exact asset. Closest match: ' & $assets[$assetIndex][0] & ' (' & Round($nearScore) & '%)')
 			$assetChoice = ConfirmAsset($g_assetFile, $resolvedAsset, $assets[$assetIndex][0], $nearScore, $tag, $releaseBody, $assets)
-		WEnd
-		If $assetChoice <> 'yes' Then
-			LogW('Closest asset declined by user: ' & $assets[$assetIndex][0])
-			okExit()
+			While $assetChoice = 'settings'
+				LogW('Redefining configuration from asset prompt')
+				If RedefineSettings() = 'ok' Then
+					Main()
+					okExit()
+				EndIf
+				$assetChoice = ConfirmAsset($g_assetFile, $resolvedAsset, $assets[$assetIndex][0], $nearScore, $tag, $releaseBody, $assets)
+			WEnd
+			If $assetChoice <> 'yes' Then
+				LogW('Closest asset declined by user: ' & $assets[$assetIndex][0])
+				okExit()
+			EndIf
+			LogW('Closest asset accepted by user: ' & $assets[$assetIndex][0])
 		EndIf
-		LogW('Closest asset accepted by user: ' & $assets[$assetIndex][0])
 	EndIf
 
 	$assetName = $assets[$assetIndex][0]
