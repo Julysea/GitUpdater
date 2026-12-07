@@ -38,6 +38,12 @@ SoftwareUrl=
 AssetFile=
 UserAgent=GitUpdater/1.0
 DownloadRetries=2
+; Segmented (parallel) download: splits large files into N byte ranges and
+; downloads them in parallel. 1 disables segmentation (single connection).
+; Files smaller than SegmentThreshold bytes are always downloaded with a
+; single connection. The server must support Range requests (HEAD probe).
+DownloadSegments=4
+SegmentThreshold=10485760
 ; Proxy: system follows the Windows/IE proxy settings (Clash, v2rayN, ...),
 ; manual uses ProxyServer, none connects directly. In the settings window the
 ; "Use a custom proxy" checkbox maps to manual / system.

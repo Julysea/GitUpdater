@@ -55,10 +55,28 @@ Global Const $CURLOPT_REDIR_PROTOCOLS_STR = 10319
 Global Const $CURLOPT_WRITEFUNCTION = 20011
 Global Const $CURLOPT_XFERINFOFUNCTION = 20219
 Global Const $CURLOPT_XFERINFODATA = 10057
+Global Const $CURLOPT_RANGE = 10007
+Global Const $CURLOPT_NOBODY = 44
+Global Const $CURLOPT_HEADERFUNCTION = 20079
+Global Const $CURLOPT_HEADERDATA = 10029
 
 Global Const $CURLINFO_RESPONSE_CODE = 0x200002
+Global Const $CURLINFO_CONTENT_LENGTH_DOWNLOAD = 0x200007
 Global Const $CURL_GLOBAL_DEFAULT = 3
 Global Const $CURLE_ABORTED_BY_CALLBACK = 42
+
+; Segmented (parallel range) download state.
+Global $g_segFileHandle = 0
+Global $g_segCount = 0
+Global $g_segCallback = ''
+Global $g_segTotal = 0
+Global $g_segReceived = 0    ; array: bytes received per segment
+Global $g_segContexts = 0    ; array: DllStruct pointers kept alive for callbacks
+Global $g_segWriteCb = 0     ; registered write callback for segments
+Global $g_curlHeaderCb = 0   ; registered header capture callback
+Global $g_curlHeaderBuf = 0  ; DllStruct buffer for captured headers
+Global $g_curlHeaderLen = 0  ; current length of captured headers
+Global $g_netHeadSize = -1   ; Content-Length from the last HEAD request (-1 = unknown)
 
 ; ---------------------------------------------------------------------------
 ; libcurl loading
@@ -478,4 +496,513 @@ Func NetDownload($url, $path, $callback = '', $fallbackTotal = 0)
 
 	If $ok Then Return SetError(0, $status, True)
 	Return SetError($err, $status, False)
+EndFunc
+
+; ---------------------------------------------------------------------------
+; Segmented (parallel range) download
+;
+; Splits a known-size file into N byte ranges and downloads them in parallel
+; with N curl easy handles on one curl_multi. All handles write to the same
+; preallocated file at their own offsets. Falls back to a single connection
+; when the server does not support Range requests.
+; ---------------------------------------------------------------------------
+
+; Preallocate $path to $size bytes (CREATE_ALWAYS + SetFilePointerEx +
+; SetEndOfFile). SetEndOfFile takes only the handle and truncates/extends to
+; the current file-pointer position, so the pointer must be moved first.
+; Returns the file handle, or 0 with SetError.
+Func _NetPreallocateFile($path, $size)
+	; Share mode 3 (read+write) so the per-segment handles can open the same
+	; file while this preallocation handle is still open.
+	Local $a = DllCall('kernel32.dll', 'ptr', 'CreateFileW', 'wstr', $path, 'dword', 0x40000000, 'dword', 3, 'ptr', 0, 'dword', 2, 'dword', 0x80, 'ptr', 0)
+	If @error Or Not IsArray($a) Then Return SetError(1, @error, 0)
+	If $a[0] = 0 Or $a[0] = -1 Then Return SetError(2, 0, 0)
+	Local $hFile = $a[0]
+
+	; Move the file pointer to the desired end position. LARGE_INTEGER is
+	; passed by value (not by pointer) on x64, so pass the int64 directly.
+	Local $tNew = DllStructCreate('int64')
+	Local $r = DllCall('kernel32.dll', 'bool', 'SetFilePointerEx', 'ptr', $hFile, 'int64', $size, 'ptr', DllStructGetPtr($tNew), 'dword', 0)
+	If @error Or Not IsArray($r) Or $r[0] = 0 Then
+		DllCall('kernel32.dll', 'bool', 'CloseHandle', 'ptr', $hFile)
+		Return SetError(3, 0, 0)
+	EndIf
+
+	; Extend the file to the current pointer position.
+	$r = DllCall('kernel32.dll', 'bool', 'SetEndOfFile', 'ptr', $hFile)
+	If @error Or Not IsArray($r) Or $r[0] = 0 Then
+		DllCall('kernel32.dll', 'bool', 'CloseHandle', 'ptr', $hFile)
+		Return SetError(4, 0, 0)
+	EndIf
+	Return $hFile
+EndFunc
+
+; Write callback for segmented transfers. $userdata points to a per-segment
+; context DllStruct (ptr fileHandle; int64 offset; int64 received; int index).
+; Seeks to the segment's current offset, writes the bytes, and advances the
+; offset and received counters in the context.
+Func _NetCurlSegmentWrite($ptr, $size, $nmemb, $userdata)
+	Local $len = $size * $nmemb
+	If $len <= 0 Then Return 0
+	If $userdata = 0 Then Return 0
+
+	Local $ctx = DllStructCreate('ptr;int64;int64;int', $userdata)
+	Local $hFile = DllStructGetData($ctx, 1)
+	Local $offset = DllStructGetData($ctx, 2)
+	Local $idx = DllStructGetData($ctx, 4)
+
+	; Seek to the current write offset (FILE_BEGIN = 0). LARGE_INTEGER is
+	; passed by value (not by pointer) on x64, so pass the int64 directly.
+	Local $tNew = DllStructCreate('int64')
+	Local $a = DllCall('kernel32.dll', 'bool', 'SetFilePointerEx', 'ptr', $hFile, 'int64', $offset, 'ptr', DllStructGetPtr($tNew), 'dword', 0)
+	If @error Or Not IsArray($a) Or $a[0] = 0 Then Return 0
+
+	; Write the bytes.
+	Local $tWritten = DllStructCreate('dword')
+	$a = DllCall('kernel32.dll', 'bool', 'WriteFile', 'ptr', $hFile, 'ptr', $ptr, 'dword', $len, 'ptr', DllStructGetPtr($tWritten), 'ptr', 0)
+	If @error Or Not IsArray($a) Or $a[0] = 0 Then Return 0
+
+	Local $written = DllStructGetData($tWritten, 1)
+
+	; Advance the offset and received counters in the context.
+	DllStructSetData($ctx, 2, $offset + $written)
+	DllStructSetData($ctx, 3, DllStructGetData($ctx, 3) + $written)
+
+	; Sync the received count to the global array.
+	If IsArray($g_segReceived) And $idx >= 0 And $idx < UBound($g_segReceived) Then
+		$g_segReceived[$idx] = DllStructGetData($ctx, 3)
+	EndIf
+
+	Return $written
+EndFunc
+
+; Register the segmented write callback once.
+Func _NetCurlSegmentCallbacks()
+	If $g_segWriteCb = 0 Then
+		$g_segWriteCb = DllCallbackRegister('_NetCurlSegmentWrite', 'uint64', 'ptr;uint64;uint64;ptr')
+	EndIf
+	Return $g_segWriteCb
+EndFunc
+
+; HEAD request: check whether the server supports Range requests and fetch
+; the Content-Length. On success $g_netHeadSize holds the size in bytes
+; (-1 when the server did not send Content-Length).
+; Returns True when the response has "Accept-Ranges: bytes".
+; Returns False with SetError on transport failure.
+Func _NetHeadRequest($url)
+	Local $hCurl = 0
+	Local $hMulti = 0
+	Local $tErr = DllStructCreate('char[512]')
+	Local $tCode = DllStructCreate('int')
+	Local $a = 0
+	Local $rc = 0
+	Local $status = 0
+	Local $proxy = 0
+	Local $headerText = ''
+	Local $tRunning = DllStructCreate('int')
+	Local $tQueued = DllStructCreate('int')
+	Local $pMsg = 0
+	Local $offEasy = 4
+	Local $offData = 8
+	Local $tRes = 0
+
+	If _NetCurlInit() = -1 Then Return SetError(1, 0, False)
+
+	; Allocate the header buffer and reset the length.
+	$g_curlHeaderBuf = DllStructCreate('byte[8192]')
+	$g_curlHeaderLen = 0
+
+	$a = DllCall($g_curlDll, 'ptr', 'curl_easy_init')
+	If @error Or Not IsArray($a) Or $a[0] = 0 Then Return SetError(2, 0, False)
+	$hCurl = $a[0]
+
+	_NetCurlSetOpt($hCurl, $CURLOPT_URL, 'str', $url)
+	_NetCurlSetOpt($hCurl, $CURLOPT_USERAGENT, 'str', $g_userAgent)
+	_NetCurlSetOpt($hCurl, $CURLOPT_ERRORBUFFER, 'ptr', DllStructGetPtr($tErr))
+	_NetCurlSetOpt($hCurl, $CURLOPT_NOBODY, 'long', 1)
+	_NetCurlSetOpt($hCurl, $CURLOPT_FOLLOWLOCATION, 'long', 1)
+	_NetCurlSetOpt($hCurl, $CURLOPT_MAXREDIRS, 'long', 10)
+	_NetCurlSetOpt($hCurl, $CURLOPT_NOSIGNAL, 'long', 1)
+	_NetCurlSetOpt($hCurl, $CURLOPT_CONNECTTIMEOUT, 'long', 30)
+	_NetCurlSetOpt($hCurl, $CURLOPT_SSL_VERIFYPEER, 'long', 1)
+	_NetCurlSetOpt($hCurl, $CURLOPT_SSL_VERIFYHOST, 'long', 2)
+	_NetCurlSetOpt($hCurl, $CURLOPT_PROTOCOLS_STR, 'str', 'http,https')
+	_NetCurlSetOpt($hCurl, $CURLOPT_REDIR_PROTOCOLS_STR, 'str', 'http,https')
+	_NetCurlSetOpt($hCurl, $CURLOPT_ACCEPT_ENCODING, 'str', 'identity')
+
+	; Capture response headers to check for Accept-Ranges.
+	_NetCurlSetOpt($hCurl, $CURLOPT_HEADERFUNCTION, 'ptr', DllCallbackGetPtr(_NetCurlHeaderCb()))
+	_NetCurlSetOpt($hCurl, $CURLOPT_HEADERDATA, 'ptr', 0)
+
+	$proxy = _NetProxyConfig()
+	If $proxy[0] <> '' Then
+		_NetCurlSetOpt($hCurl, $CURLOPT_PROXY, 'str', $proxy[0])
+		If $proxy[1] <> '' Then _NetCurlSetOpt($hCurl, $CURLOPT_NOPROXY, 'str', $proxy[1])
+	EndIf
+
+	; Drive the transfer with the multi interface and pump GUI messages while
+	; waiting, so the status window stays responsive even if the probe is slow
+	; (a blocking curl_easy_perform would freeze the window).
+	$a = DllCall($g_curlDll, 'ptr', 'curl_multi_init')
+	If @error Or Not IsArray($a) Or $a[0] = 0 Then
+		DllCall($g_curlDll, 'none', 'curl_easy_cleanup', 'ptr', $hCurl)
+		Return SetError(2, 0, False)
+	EndIf
+	$hMulti = $a[0]
+	DllCall($g_curlDll, 'int', 'curl_multi_add_handle', 'ptr', $hMulti, 'ptr', $hCurl)
+
+	If @AutoItX64 Then
+		$offEasy = 8
+		$offData = 16
+	EndIf
+
+	DllStructSetData($tRunning, 1, 1)
+	While DllStructGetData($tRunning, 1) <> 0
+		DllCall($g_curlDll, 'int', 'curl_multi_perform', 'ptr', $hMulti, 'ptr', DllStructGetPtr($tRunning))
+		If DllStructGetData($tRunning, 1) = 0 Then ExitLoop
+		DllCall($g_curlDll, 'int', 'curl_multi_poll', 'ptr', $hMulti, 'ptr', 0, 'uint', 0, 'int', 100, 'ptr', 0)
+		GUIGetMsg()
+	WEnd
+
+	; Read the per-handle result.
+	DllStructSetData($tQueued, 1, 0)
+	$a = DllCall($g_curlDll, 'ptr', 'curl_multi_info_read', 'ptr', $hMulti, 'ptr', DllStructGetPtr($tQueued))
+	If IsArray($a) Then $pMsg = $a[0]
+	If $pMsg <> 0 Then
+		$tRes = DllStructCreate('int', $pMsg + $offData)
+		$rc = DllStructGetData($tRes, 1)
+	EndIf
+
+	DllCall($g_curlDll, 'int', 'curl_multi_remove_handle', 'ptr', $hMulti, 'ptr', $hCurl)
+	DllCall($g_curlDll, 'none', 'curl_multi_cleanup', 'ptr', $hMulti)
+
+	DllStructSetData($tCode, 1, 0)
+	DllCall($g_curlDll, 'int', 'curl_easy_getinfo', 'ptr', $hCurl, 'int', $CURLINFO_RESPONSE_CODE, 'ptr', DllStructGetPtr($tCode))
+	$status = DllStructGetData($tCode, 1)
+
+	DllCall($g_curlDll, 'none', 'curl_easy_cleanup', 'ptr', $hCurl)
+
+	If $rc <> 0 Then
+		$g_netLastError = DllStructGetData($tErr, 1)
+		If $g_netLastError = '' Then $g_netLastError = 'libcurl error ' & $rc
+		Return SetError(2, $status, False)
+	EndIf
+
+	; Read the captured headers. DllStructGetData on a byte array returns a
+	; hex string, so re-view the same memory as a char array to get the text.
+	$g_netHeadSize = -1
+	If $g_curlHeaderLen > 0 Then
+		$headerText = DllStructGetData(DllStructCreate('char[' & $g_curlHeaderLen & ']', DllStructGetPtr($g_curlHeaderBuf)), 1)
+
+		; Parse Content-Length from the headers. With redirects there are
+		; several responses; the last one is the final target.
+		Local $m = StringRegExp($headerText, '(?i)Content-Length:\s*(\d+)', 3)
+		If IsArray($m) And UBound($m) > 0 Then $g_netHeadSize = Int($m[UBound($m) - 1])
+
+		; Check for Accept-Ranges: bytes.
+		If StringInStr($headerText, 'Accept-Ranges:', 2) And StringInStr($headerText, 'bytes', 2) Then
+			Return SetError(0, $status, True)
+		EndIf
+	EndIf
+	Return SetError(0, $status, False)
+EndFunc
+
+; Header capture callback for HEAD requests. Appends header bytes to the
+; global buffer at the current length position.
+Func _NetCurlHeaderWrite($ptr, $size, $nmemb, $userdata)
+	Local $len = $size * $nmemb
+	If $len <= 0 Then Return 0
+	If $g_curlHeaderBuf = 0 Then Return 0
+
+	Local $max = 8192
+	Local $cur = $g_curlHeaderLen
+	Local $src = DllStructCreate('byte[' & $len & ']', $ptr)
+	Local $i = 0
+	Local $written = 0
+	For $i = 1 To $len
+		If $cur + $i >= $max Then ExitLoop
+		DllStructSetData($g_curlHeaderBuf, 1, DllStructGetData($src, 1, $i), $cur + $i)
+		$written += 1
+	Next
+	$g_curlHeaderLen = $cur + $written
+	Return $len
+EndFunc
+
+; Register the header capture callback once.
+Func _NetCurlHeaderCb()
+	If $g_curlHeaderCb = 0 Then
+		$g_curlHeaderCb = DllCallbackRegister('_NetCurlHeaderWrite', 'uint64', 'ptr;uint64;uint64;ptr')
+	EndIf
+	Return $g_curlHeaderCb
+EndFunc
+
+; Download $url to $file in $segments parallel ranges. $totalSize is the
+; known file size. $callback($received, $total) may return False to cancel.
+; Returns True/False with SetError(code, httpStatus):
+;   1  libcurl is missing        2  transport/TLS/proxy error
+;   7  cannot create the file    9  canceled by the callback
+;   10 HTTP status is not 2xx
+Func NetDownloadSegmented($url, $file, $totalSize, $segments, $callback)
+	Local $hMulti = 0
+	Local $hCurl = 0
+	Local $tErr = DllStructCreate('char[512]')
+	Local $a = 0
+	Local $rc = 0
+	Local $i = 0
+	Local $segSize = 0
+	Local $segStart = 0
+	Local $segEnd = 0
+	Local $rangeStr = ''
+	Local $proxy = 0
+	Local $canceled = False
+	Local $anyError = False
+	Local $totalReceived = 0
+	Local $writeCb = 0
+	Local $tRunning = DllStructCreate('int')
+	Local $tQueued = DllStructCreate('int')
+	Local $pMsg = 0
+	Local $offEasy = 4
+	Local $offData = 8
+	Local $tRes = 0
+	Local $msgEasy = 0
+	Local $segIdx = -1
+	Local $firstErrSeg = -1
+
+	; Reset segmented state. ($g_segReceived / $g_segContexts are declared
+	; as arrays further below; ReDim cannot convert a scalar into an array.)
+	$g_segFileHandle = 0
+	$g_segCount = 0
+	$g_segCallback = ''
+	$g_segTotal = 0
+
+	If $totalSize <= 0 Or $segments < 1 Then Return SetError(2, 0, False)
+
+	If _NetCurlInit() = -1 Then Return SetError(1, 0, False)
+
+	LogW('Segmented download: ' & $segments & ' segments, ' & $totalSize & ' bytes total')
+	Local $tStart = TimerInit()
+
+	; Preallocate the file.
+	$g_segFileHandle = _NetPreallocateFile($file, $totalSize)
+	If @error Or $g_segFileHandle = 0 Then
+		$g_segFileHandle = 0
+		Return SetError(7, 0, False)
+	EndIf
+
+	; Compute segment ranges.
+	$segSize = Int($totalSize / $segments)
+	$g_segCount = $segments
+	$g_segTotal = $totalSize
+	$g_segCallback = $callback
+
+	; Allocate the received array and context array. ReDim cannot turn a
+	; scalar into an array, so declare them with Global instead.
+	Global $g_segReceived[$segments]
+	Global $g_segContexts[$segments]
+	For $i = 0 To $segments - 1
+		$g_segReceived[$i] = 0
+	Next
+
+	; Register the write callback.
+	$writeCb = _NetCurlSegmentCallbacks()
+	If $writeCb = 0 Then
+		DllCall('kernel32.dll', 'bool', 'CloseHandle', 'ptr', $g_segFileHandle)
+		$g_segFileHandle = 0
+		Return SetError(2, 0, False)
+	EndIf
+
+	; Create the multi handle.
+	$a = DllCall($g_curlDll, 'ptr', 'curl_multi_init')
+	If @error Or Not IsArray($a) Or $a[0] = 0 Then
+		DllCall('kernel32.dll', 'bool', 'CloseHandle', 'ptr', $g_segFileHandle)
+		$g_segFileHandle = 0
+		Return SetError(2, 0, False)
+	EndIf
+	$hMulti = $a[0]
+
+	$proxy = _NetProxyConfig()
+
+	; Create one easy handle per segment. Each handle gets its own error
+	; buffer so the failure text of one segment is not overwritten by another.
+	; Each segment also gets its own file handle: SetFilePointerEx + WriteFile
+	; on a shared handle is not atomic, so concurrent segments would overwrite
+	; each other's data at the wrong offsets.
+	Local $hHandles[0]
+	ReDim $hHandles[$segments]
+	Local $hFileHandles[0]
+	ReDim $hFileHandles[$segments]
+	Local $tErrs[$segments]
+	For $i = 0 To $segments - 1
+		$tErrs[$i] = DllStructCreate('char[512]')
+	Next
+	For $i = 0 To $segments - 1
+		$segStart = $i * $segSize
+		If $i = $segments - 1 Then
+			$segEnd = $totalSize - 1
+		Else
+			$segEnd = ($i + 1) * $segSize - 1
+		EndIf
+		$rangeStr = $segStart & '-' & $segEnd
+
+		; Open a private handle to the preallocated file. Share mode must
+		; allow read/write so the other segments can open it too.
+		$a = DllCall('kernel32.dll', 'ptr', 'CreateFileW', 'wstr', $file, 'dword', 0x40000000, 'dword', 3, 'ptr', 0, 'dword', 3, 'dword', 0x80, 'ptr', 0)
+		If @error Or Not IsArray($a) Or $a[0] = 0 Or $a[0] = -1 Then
+			For $j = 0 To $i - 1
+				If $hFileHandles[$j] <> 0 Then DllCall('kernel32.dll', 'bool', 'CloseHandle', 'ptr', $hFileHandles[$j])
+			Next
+			DllCall('kernel32.dll', 'bool', 'CloseHandle', 'ptr', $g_segFileHandle)
+			$g_segFileHandle = 0
+			Return SetError(7, 0, False)
+		EndIf
+		$hFileHandles[$i] = $a[0]
+
+		$a = DllCall($g_curlDll, 'ptr', 'curl_easy_init')
+		If @error Or Not IsArray($a) Or $a[0] = 0 Then
+			; Clean up handles created so far.
+			For $j = 0 To $i - 1
+				If $hFileHandles[$j] <> 0 Then DllCall('kernel32.dll', 'bool', 'CloseHandle', 'ptr', $hFileHandles[$j])
+			Next
+			If $hFileHandles[$i] <> 0 Then DllCall('kernel32.dll', 'bool', 'CloseHandle', 'ptr', $hFileHandles[$i])
+			For $j = 0 To UBound($hHandles) - 1
+				If $hHandles[$j] <> 0 Then DllCall($g_curlDll, 'none', 'curl_easy_cleanup', 'ptr', $hHandles[$j])
+			Next
+			DllCall($g_curlDll, 'none', 'curl_multi_cleanup', 'ptr', $hMulti)
+			DllCall('kernel32.dll', 'bool', 'CloseHandle', 'ptr', $g_segFileHandle)
+			$g_segFileHandle = 0
+			Return SetError(2, 0, False)
+		EndIf
+		$hCurl = $a[0]
+		$hHandles[$i] = $hCurl
+
+		; Create the segment context DllStruct.
+		Local $ctx = DllStructCreate('ptr;int64;int64;int')
+		DllStructSetData($ctx, 1, $hFileHandles[$i])
+		DllStructSetData($ctx, 2, $segStart)
+		DllStructSetData($ctx, 3, 0)
+		DllStructSetData($ctx, 4, $i)
+		$g_segContexts[$i] = $ctx
+
+		_NetCurlSetOpt($hCurl, $CURLOPT_URL, 'str', $url)
+		_NetCurlSetOpt($hCurl, $CURLOPT_USERAGENT, 'str', $g_userAgent)
+		_NetCurlSetOpt($hCurl, $CURLOPT_ERRORBUFFER, 'ptr', DllStructGetPtr($tErrs[$i]))
+		_NetCurlSetOpt($hCurl, $CURLOPT_WRITEFUNCTION, 'ptr', DllCallbackGetPtr($writeCb))
+		_NetCurlSetOpt($hCurl, $CURLOPT_WRITEDATA, 'ptr', DllStructGetPtr($ctx))
+		_NetCurlSetOpt($hCurl, $CURLOPT_NOPROGRESS, 'long', 1)
+		_NetCurlSetOpt($hCurl, $CURLOPT_RANGE, 'str', $rangeStr)
+		_NetCurlSetOpt($hCurl, $CURLOPT_FOLLOWLOCATION, 'long', 1)
+		_NetCurlSetOpt($hCurl, $CURLOPT_MAXREDIRS, 'long', 10)
+		_NetCurlSetOpt($hCurl, $CURLOPT_NOSIGNAL, 'long', 1)
+		_NetCurlSetOpt($hCurl, $CURLOPT_CONNECTTIMEOUT, 'long', 30)
+		_NetCurlSetOpt($hCurl, $CURLOPT_LOW_SPEED_LIMIT, 'long', 1)
+		_NetCurlSetOpt($hCurl, $CURLOPT_LOW_SPEED_TIME, 'long', 60)
+		_NetCurlSetOpt($hCurl, $CURLOPT_SSL_VERIFYPEER, 'long', 1)
+		_NetCurlSetOpt($hCurl, $CURLOPT_SSL_VERIFYHOST, 'long', 2)
+		_NetCurlSetOpt($hCurl, $CURLOPT_PROTOCOLS_STR, 'str', 'http,https')
+		_NetCurlSetOpt($hCurl, $CURLOPT_REDIR_PROTOCOLS_STR, 'str', 'http,https')
+		_NetCurlSetOpt($hCurl, $CURLOPT_ACCEPT_ENCODING, 'str', 'identity')
+
+		If $proxy[0] <> '' Then
+			_NetCurlSetOpt($hCurl, $CURLOPT_PROXY, 'str', $proxy[0])
+			If $proxy[1] <> '' Then _NetCurlSetOpt($hCurl, $CURLOPT_NOPROXY, 'str', $proxy[1])
+		EndIf
+
+		DllCall($g_curlDll, 'int', 'curl_multi_add_handle', 'ptr', $hMulti, 'ptr', $hCurl)
+		LogW('Segment ' & $i & ': ' & $rangeStr)
+	Next
+
+	; Transfer loop.
+	If @AutoItX64 Then
+		$offEasy = 8
+		$offData = 16
+	EndIf
+
+	DllStructSetData($tRunning, 1, 1)
+	While DllStructGetData($tRunning, 1) <> 0
+		DllCall($g_curlDll, 'int', 'curl_multi_perform', 'ptr', $hMulti, 'ptr', DllStructGetPtr($tRunning))
+		If DllStructGetData($tRunning, 1) = 0 Then ExitLoop
+		DllCall($g_curlDll, 'int', 'curl_multi_poll', 'ptr', $hMulti, 'ptr', 0, 'uint', 0, 'int', 100, 'ptr', 0)
+
+		; Sum received bytes and call the progress callback.
+		$totalReceived = 0
+		For $i = 0 To $segments - 1
+			$totalReceived += $g_segReceived[$i]
+		Next
+		If $g_segCallback <> '' Then
+			If Call($g_segCallback, $totalReceived, $g_segTotal) = False Then
+				$canceled = True
+				ExitLoop
+			EndIf
+		EndIf
+	WEnd
+
+	; Read per-handle results.
+	DllStructSetData($tQueued, 1, 0)
+	While True
+		$a = DllCall($g_curlDll, 'ptr', 'curl_multi_info_read', 'ptr', $hMulti, 'ptr', DllStructGetPtr($tQueued))
+		If Not IsArray($a) Or $a[0] = 0 Then ExitLoop
+		$pMsg = $a[0]
+
+		; CURLMsg: msg(int) @+0, easy(ptr) @+8, result(int) @+16 (x64).
+		$tRes = DllStructCreate('int', $pMsg + $offData)
+		$rc = DllStructGetData($tRes, 1)
+
+		; Find which segment this handle belongs to.
+		$msgEasy = DllStructGetData(DllStructCreate('ptr', $pMsg + $offEasy), 1)
+		$segIdx = -1
+		For $i = 0 To $segments - 1
+			If $hHandles[$i] = $msgEasy Then
+				$segIdx = $i
+				ExitLoop
+			EndIf
+		Next
+
+		If $rc <> 0 Then
+			$anyError = True
+			If $firstErrSeg = -1 Then $firstErrSeg = $segIdx
+			If $segIdx >= 0 Then
+				LogW('[ERROR] Segment ' & $segIdx & ' failed: ' & DllStructGetData($tErrs[$segIdx], 1) & ' (rc=' & $rc & ')')
+			Else
+				LogW('[ERROR] Segment failed: ' & DllStructGetData($tErr, 1) & ' (rc=' & $rc & ')')
+			EndIf
+		EndIf
+	WEnd
+
+	; Cleanup: remove all handles, clean up multi, close files.
+	For $i = 0 To $segments - 1
+		If $hHandles[$i] <> 0 Then
+			DllCall($g_curlDll, 'int', 'curl_multi_remove_handle', 'ptr', $hMulti, 'ptr', $hHandles[$i])
+			DllCall($g_curlDll, 'none', 'curl_easy_cleanup', 'ptr', $hHandles[$i])
+		EndIf
+		If $hFileHandles[$i] <> 0 Then
+			DllCall('kernel32.dll', 'bool', 'CloseHandle', 'ptr', $hFileHandles[$i])
+		EndIf
+	Next
+	DllCall($g_curlDll, 'none', 'curl_multi_cleanup', 'ptr', $hMulti)
+	DllCall('kernel32.dll', 'bool', 'CloseHandle', 'ptr', $g_segFileHandle)
+	$g_segFileHandle = 0
+
+	; Clear the context array (DllStructs can be released now).
+	$g_segContexts = 0
+	$g_segCallback = ''
+	$g_segTotal = 0
+
+	Local $elapsed = Round(TimerDiff($tStart) / 1000, 2)
+
+	If $canceled Then
+		LogW('Segmented download canceled after ' & $elapsed & 's')
+		Return SetError(9, 0, False)
+	EndIf
+	If $anyError Then
+		If $firstErrSeg >= 0 Then
+			$g_netLastError = DllStructGetData($tErrs[$firstErrSeg], 1)
+		Else
+			$g_netLastError = DllStructGetData($tErr, 1)
+		EndIf
+		If $g_netLastError = '' Then $g_netLastError = 'libcurl error'
+		LogW('[ERROR] Segmented download failed after ' & $elapsed & 's: ' & $g_netLastError)
+		Return SetError(2, 0, False)
+	EndIf
+	LogW('Segmented download complete: ' & $totalSize & ' bytes in ' & $elapsed & 's')
+	Return SetError(0, 0, True)
 EndFunc

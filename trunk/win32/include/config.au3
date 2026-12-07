@@ -10,6 +10,10 @@ Func LoadSettings()
 	$g_userAgent = IniRead($g_iniFile, 'Internet', 'UserAgent', $g_userAgent)
 	$g_downloadRetries = Int(IniRead($g_iniFile, 'Internet', 'DownloadRetries', $g_downloadRetries))
 	If $g_downloadRetries < 0 Then $g_downloadRetries = 0
+	$g_downloadSegments = Int(IniRead($g_iniFile, 'Internet', 'DownloadSegments', $g_downloadSegments))
+	If $g_downloadSegments < 1 Then $g_downloadSegments = 1
+	$g_segmentThreshold = Int(IniRead($g_iniFile, 'Internet', 'SegmentThreshold', $g_segmentThreshold))
+	If $g_segmentThreshold < 0 Then $g_segmentThreshold = 0
 	$g_proxyMode = StringLower(StringStripWS(IniRead($g_iniFile, 'Internet', 'ProxyMode', $g_proxyMode), 3))
 	If $g_proxyMode <> 'manual' And $g_proxyMode <> 'none' Then $g_proxyMode = 'system'
 	$g_proxyServer = StringStripWS(IniRead($g_iniFile, 'Internet', 'ProxyServer', $g_proxyServer), 3)
@@ -32,6 +36,8 @@ Func SaveSettings()
 	IniWrite($g_iniFile, 'Internet', 'AssetFile', $g_assetFile)
 	IniWrite($g_iniFile, 'Internet', 'UserAgent', $g_userAgent)
 	IniWrite($g_iniFile, 'Internet', 'DownloadRetries', $g_downloadRetries)
+	IniWrite($g_iniFile, 'Internet', 'DownloadSegments', $g_downloadSegments)
+	IniWrite($g_iniFile, 'Internet', 'SegmentThreshold', $g_segmentThreshold)
 	IniWrite($g_iniFile, 'Internet', 'ProxyMode', $g_proxyMode)
 	IniWrite($g_iniFile, 'Internet', 'ProxyServer', $g_proxyServer)
 	IniWrite($g_iniFile, 'Internet', 'ProxyBypass', $g_proxyBypass)

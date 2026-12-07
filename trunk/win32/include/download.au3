@@ -67,6 +67,26 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 	LogW('Downloading: ' & $assetUrl)
 	LogW('Destination: ' & $g_downloadFile)
 
+	; Probe the server for Range support once before the retry loop. When the
+	; size is unknown (e.g. release-note links), the HEAD response also
+	; provides the Content-Length so segmented download can still be used.
+	Local $useSegmented = False
+	If $g_downloadSegments > 1 Then
+		Local $rangeOk = _NetHeadRequest($assetUrl)
+		If Not @error And $rangeOk Then
+			If $remoteSize <= 0 And $g_netHeadSize > 0 Then
+				$remoteSize = $g_netHeadSize
+				LogW('File size from HEAD request: ' & $remoteSize & ' bytes')
+			EndIf
+			If $remoteSize > $g_segmentThreshold Then
+				$useSegmented = True
+				LogW('Using segmented download (' & $g_downloadSegments & ' segments)')
+			EndIf
+		Else
+			LogW('Server does not support Range requests, using single connection')
+		EndIf
+	EndIf
+
 	$maxAttempts = $g_downloadRetries + 1
 	For $attempt = 1 To $maxAttempts
 		If $attempt > 1 Then
@@ -85,7 +105,11 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 		$g_downloadCanceled = False
 		$downloadError = 0
 
-		$success = NetDownload($assetUrl, $g_downloadFile, 'DownloadProgress', $remoteSize)
+		If $useSegmented Then
+			$success = NetDownloadSegmented($assetUrl, $g_downloadFile, $remoteSize, $g_downloadSegments, 'DownloadProgress')
+		Else
+			$success = NetDownload($assetUrl, $g_downloadFile, 'DownloadProgress', $remoteSize)
+		EndIf
 		$downloadError = @error
 
 		If $g_downloadCanceled Then
@@ -97,8 +121,16 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 		EndIf
 
 		If $success And FileExists($g_downloadFile) And FileGetSize($g_downloadFile) > 0 Then
-			$success = True
-			ExitLoop
+			; Verify the downloaded size matches the API-reported size.
+			If $remoteSize > 0 Then
+				Local $actualSize = FileGetSize($g_downloadFile)
+				If $actualSize <> $remoteSize Then
+					LogW('[ERROR] Size mismatch: expected ' & $remoteSize & ', got ' & $actualSize)
+					$success = False
+					$downloadError = -3
+				EndIf
+			EndIf
+			If $success Then ExitLoop
 		EndIf
 
 		$success = False
