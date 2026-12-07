@@ -9,6 +9,51 @@ Func ResolveAssetName($pattern, $tag)
 	Return $pattern
 EndFunc
 
+; Escape regex metacharacters so a configured file name can be matched
+; literally. '-' is only special inside character classes, so it is left alone.
+Func RegexQuote($s)
+	Return StringRegExpReplace($s, '([\.\\\^\$\+\*\?\(\)\[\]\{\}\|])', '\\$1')
+EndFunc
+
+; Turn a configured asset name pattern into an anchored, case-insensitive
+; regex. [$ver] and [$tag] become capture groups; a pattern without
+; placeholders returns '' (nothing to capture).
+Func AssetPatternToRegex($pattern)
+	Local $re = ''
+	If Not (StringInStr($pattern, '[$ver]') Or StringInStr($pattern, '[$tag]')) Then Return ''
+	$re = StringReplace($pattern, '[$ver]', '__GITUPDATER_VER__')
+	$re = StringReplace($re, '[$tag]', '__GITUPDATER_TAG__')
+	$re = RegexQuote($re)
+	$re = StringReplace($re, '__GITUPDATER_VER__', '(.+)')
+	$re = StringReplace($re, '__GITUPDATER_TAG__', '(.+)')
+	Return '(?i)^' & $re & '$'
+EndFunc
+
+; Nightly-style releases reuse one moving tag (e.g. "nightly") while the real
+; version lives in the asset file name. When the configured pattern has
+; placeholders, match it against the asset names: the first matching asset is
+; the file the pattern describes, and the captured text is its version.
+; "SavageWind-[$ver]-windows.zip" against
+; "SavageWind-0.7.0-beta.1-nightly.202612070021-windows.zip" yields index 0
+; and version "0.7.0-beta.1-nightly.202612070021".
+; Returns -1 when the pattern has no placeholders or no asset matches;
+; $version receives the captured text ('' when nothing was captured).
+Func FindAssetByPattern($pattern, $assets, ByRef $version)
+	Local $re = AssetPatternToRegex($pattern)
+	Local $m = 0
+	Local $i = 0
+	$version = ''
+	If $re = '' Then Return -1
+	For $i = 0 To UBound($assets) - 1
+		$m = StringRegExp($assets[$i][0], $re, 1)
+		If Not @error Then
+			$version = $m[0]
+			Return $i
+		EndIf
+	Next
+	Return -1
+EndFunc
+
 Func PickAsset($assets, $assetFile)
 	Local $i = 0
 	Local $wanted = ''

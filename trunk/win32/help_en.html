@@ -68,6 +68,7 @@
   <tr><td><code>[$tag]</code></td><td>full tag</td><td><code>myapp-[$tag].zip</code> → <code>myapp-v1.5.zip</code></td></tr>
 </table>
 <div class="note">If the real file name contains a <code>v</code> (e.g. <code>TriliumNotes-v0.107.0-windows-x64.zip</code>), write <code>TriliumNotes-v[$ver]-windows-x64.zip</code>; otherwise the resolved name lacks the <code>v</code> and never matches.</div>
+<div class="note">Moving tags (e.g. <code>nightly</code>): when the tag itself carries no version, the placeholders are matched against the real file names and the captured text becomes the version (see <a href="#version">section 6</a>). E.g. <code>SavageWind-[$ver]-windows.zip</code> matches <code>SavageWind-0.7.0-beta.1-nightly.202612070021-windows.zip</code>.</div>
 <p>When no exact match exists:</p>
 <ul>
   <li>The closest asset with the same extension is suggested and a window shows it together with the similarity. By default the closest file is downloaded; tick “Download the file I select in the list” to download the file you select in the list instead;</li>
@@ -96,14 +97,16 @@
 <p>Extraction uses the temporary folder <code>&lt;install folder&gt;.gitupdater_tmp</code>, removed afterwards. Old version folders (names like <code>156.0.8078</code>) are cleaned up; the current version folder is kept.</p>
 
 <h2 id="version">6. Version check</h2>
-<p>Versions are not parsed semantically; only the latest tag string is compared with the last installed tag. Same tag means “already up to date”, a different tag triggers an update. The recorded tag is bound to the repository name, so switching repositories re-checks.</p>
-<p>Use <code>--force</code> to ignore the same-tag check and download again.</p>
+<p>Versions are not parsed semantically; the version string is compared with the last installed one. Same string means “already up to date”, a different one triggers an update. The recorded version is bound to the repository name, so switching repositories re-checks.</p>
+<p>The compared version is taken from the asset file name whenever possible: when the configured asset name contains <code>[$ver]</code> / <code>[$tag]</code>, the placeholders are matched against the real file names and the captured text becomes the version. This works even for repositories with a <b>moving tag</b> (the tag is always <code>nightly</code> while the real version lives in the file name, e.g. <code>SavageWind-0.7.0-beta.1-nightly.202612070021-windows.zip</code>).</p>
+<p>Fallback: if no version can be extracted from file names and the tag equals the recorded one, the release id and publish time are compared as well — a republished moving tag (e.g. a new nightly) still triggers an update.</p>
+<p>Use <code>--force</code> to ignore the version check and download again.</p>
 
 <h2 id="cli">7. Command line</h2>
 <table>
   <tr><th>Argument</th><th>Description</th></tr>
   <tr><td><code>--settings</code></td><td>Open the settings window; OK saves and exits, Cancel exits without saving</td></tr>
-  <tr><td><code>--force</code></td><td>Skip the confirmation window and the same-tag check, update immediately</td></tr>
+  <tr><td><code>--force</code></td><td>Skip the confirmation window and the version check, update immediately</td></tr>
 </table>
 <pre>GitUpdater.exe --settings
 GitUpdater.exe --force</pre>

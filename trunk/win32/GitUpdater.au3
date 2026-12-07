@@ -148,6 +148,10 @@ Func Main()
 	Local $releaseName = ''
 	Local $releaseUrl = ''
 	Local $releaseBody = ''
+	Local $effectiveVersion = ''
+	Local $versionLabel = ''
+	Local $releaseId = ''
+	Local $publishedAt = ''
 	Local $lastVersion = ''
 	Local $lastRepo = ''
 	Local $currentText = ''
@@ -159,6 +163,9 @@ Func Main()
 	Local $assetFile = ''
 	Local $resolvedAsset = ''
 	Local $assetChoice = ''
+	Local $noUpdateChoice = ''
+	Local $patternVersion = ''
+	Local $patternAssetIndex = -1
 	Local $willProcess = False
 
 	LogW('******** GitUpdater starting ********')
@@ -249,20 +256,64 @@ Func Main()
 		okExit()
 	EndIf
 
+	; Parse the assets early: the effective version below is derived from the
+	; asset names, and the list is needed for the update check anyway.
+	$assets = ParseReleaseAssets($json)
+	If UBound($assets) = 0 Then
+		FatalError(T('The release does not contain any downloadable assets:', '该 Release 没有可下载的资源：') & @CRLF & $g_softwareUrl)
+		okExit()
+	EndIf
+
+	; Effective version: what the user sees and what "already up to date"
+	; compares. Nightly-style releases reuse one moving tag ("nightly") while
+	; the real version lives in the asset file name, so the version captured
+	; from the configured pattern wins when available. The matched asset index
+	; is reused below so the pattern match becomes the download target.
+	$patternAssetIndex = FindAssetByPattern($g_assetFile, $assets, $patternVersion)
+	$effectiveVersion = $patternVersion
+	If $effectiveVersion = '' Then $effectiveVersion = $tag
+	; Display label: append the captured version only when it carries real
+	; information beyond the tag (a plain "v1.5" tag capturing "1.5" must not
+	; become the redundant "v1.5 (1.5)").
+	$versionLabel = $tag
+	If $effectiveVersion <> $tag And $effectiveVersion <> StringRegExpReplace($tag, '^[vV]', '') Then
+		$versionLabel = $tag & ' (' & $effectiveVersion & ')'
+	EndIf
+
+	; Fallback change detection for moving tags: even when no version can be
+	; extracted, a new release id or publish time means the release changed.
+	$releaseId = JsonGetString($json, 'id')
+	$publishedAt = JsonGetString($json, 'published_at')
+
 	$lastVersion = IniRead($g_iniFile, 'General', 'LastUpdatedVersion', '')
 	$lastRepo = IniRead($g_iniFile, 'General', 'LastUpdatedRepo', '')
 	If $lastRepo <> '' And $lastRepo <> GetSoftwareName($g_softwareUrl) Then $lastVersion = ''
-	If $lastVersion <> '' And Not $g_force And $lastVersion = $tag Then
-		LogW('Already up to date (same tag): ' & $tag)
-		Local $noUpdateChoice = ShowNoUpdate($tag)
-		While $noUpdateChoice = 'settings'
-			If RedefineSettings() = 'ok' Then
-				Main()
-				okExit()
-			EndIf
-			$noUpdateChoice = ShowNoUpdate($tag)
-		WEnd
-		okExit()
+
+	If $lastVersion <> '' And Not $g_force And $lastVersion = $versionLabel Then
+		; Same version string. When the version carries no information beyond
+		; the tag (moving tag, nothing captured from the file names), also
+		; require the same release: a republished tag means a new build.
+		; Records written before this feature have no release id, and those
+		; keep the old tag-only behaviour.
+		Local $iniId = IniRead($g_iniFile, 'General', 'LastReleaseId', '')
+		Local $iniPub = IniRead($g_iniFile, 'General', 'LastReleasePublishedAt', '')
+		Local $sameRelease = True
+		If $iniId <> '' Or $iniPub <> '' Then
+			$sameRelease = ($iniId = $releaseId) And ($iniPub = $publishedAt)
+		EndIf
+		If ($versionLabel <> $tag) Or $sameRelease Then
+			LogW('Already up to date: ' & $versionLabel)
+			$noUpdateChoice = ShowNoUpdate($versionLabel)
+			While $noUpdateChoice = 'settings'
+				If RedefineSettings() = 'ok' Then
+					Main()
+					okExit()
+				EndIf
+				$noUpdateChoice = ShowNoUpdate($versionLabel)
+			WEnd
+			okExit()
+		EndIf
+		LogW('Moving tag republished: ' & $tag & ' (id ' & $releaseId & ', published ' & $publishedAt & ')')
 	EndIf
 
 	If Not $g_force And Not $g_updateApproved Then
@@ -274,14 +325,14 @@ Func Main()
 				$currentText = T('(not installed)', '(未安装)')
 			EndIf
 		EndIf
-		Local $confirmResult = ConfirmUpdate($g_softwareUrl, $currentText, $tag, $releaseBody)
+		Local $confirmResult = ConfirmUpdate($g_softwareUrl, $currentText, $versionLabel, $releaseBody)
 		While $confirmResult = 'settings'
 			LogW('Redefining configuration from update prompt')
 			If RedefineSettings() = 'ok' Then
 				Main()
 				okExit()
 			EndIf
-			$confirmResult = ConfirmUpdate($g_softwareUrl, $currentText, $tag, $releaseBody)
+			$confirmResult = ConfirmUpdate($g_softwareUrl, $currentText, $versionLabel, $releaseBody)
 		WEnd
 		If $confirmResult = 'yes' Then
 			; Continue this run instead of restarting: a restart would show
@@ -294,14 +345,15 @@ Func Main()
 		EndIf
 	EndIf
 
-	$assets = ParseReleaseAssets($json)
-	If UBound($assets) = 0 Then
-		FatalError(T('The release does not contain any downloadable assets:', '该 Release 没有可下载的资源：') & @CRLF & $g_softwareUrl)
-		okExit()
-	EndIf
-
 	$resolvedAsset = ResolveAssetName($g_assetFile, $tag)
-	$assetIndex = PickAsset($assets, $resolvedAsset)
+	If $patternAssetIndex >= 0 Then
+		; The configured pattern matched an asset name directly. This is the
+		; file the pattern describes; with a moving tag the resolved name
+		; (built from the tag) never matches, so skip the exact/fuzzy search.
+		$assetIndex = $patternAssetIndex
+	Else
+		$assetIndex = PickAsset($assets, $resolvedAsset)
+	EndIf
 	Local $isExactMatch = ($assetIndex >= 0)
 
 	; The configured file name does not exist in the release. Find the closest
@@ -312,14 +364,14 @@ Func Main()
 		If $assetIndex = -1 Then
 			; Nothing matches and no close candidate exists: let the user pick
 			; one of the available assets to download.
-			$assetChoice = PickAssetFromList($g_assetFile, $resolvedAsset, $tag, $assets, $assetIndex)
+			$assetChoice = PickAssetFromList($g_assetFile, $resolvedAsset, $versionLabel, $assets, $assetIndex)
 			While $assetChoice = 'settings'
 				LogW('Redefining configuration from asset picker')
 				If RedefineSettings() = 'ok' Then
 					Main()
 					okExit()
 				EndIf
-				$assetChoice = PickAssetFromList($g_assetFile, $resolvedAsset, $tag, $assets, $assetIndex)
+				$assetChoice = PickAssetFromList($g_assetFile, $resolvedAsset, $versionLabel, $assets, $assetIndex)
 			WEnd
 			If $assetChoice <> 'yes' Then
 				LogW('Asset selection canceled by user')
@@ -328,14 +380,14 @@ Func Main()
 			LogW('Asset selected by user: ' & $assets[$assetIndex][0])
 		Else
 			LogW('No exact asset. Closest match: ' & $assets[$assetIndex][0] & ' (' & Round($nearScore) & '%)')
-			$assetChoice = ConfirmAsset($g_assetFile, $resolvedAsset, $assets[$assetIndex][0], $nearScore, $tag, $releaseBody, $assets, $assetIndex)
+			$assetChoice = ConfirmAsset($g_assetFile, $resolvedAsset, $assets[$assetIndex][0], $nearScore, $versionLabel, $releaseBody, $assets, $assetIndex)
 			While $assetChoice = 'settings'
 				LogW('Redefining configuration from asset prompt')
 				If RedefineSettings() = 'ok' Then
 					Main()
 					okExit()
 				EndIf
-				$assetChoice = ConfirmAsset($g_assetFile, $resolvedAsset, $assets[$assetIndex][0], $nearScore, $tag, $releaseBody, $assets, $assetIndex)
+				$assetChoice = ConfirmAsset($g_assetFile, $resolvedAsset, $assets[$assetIndex][0], $nearScore, $versionLabel, $releaseBody, $assets, $assetIndex)
 			WEnd
 			If $assetChoice <> 'yes' Then
 				LogW('Closest asset declined by user: ' & $assets[$assetIndex][0])
@@ -351,11 +403,12 @@ Func Main()
 	$assetFile = StringRegExpReplace($assetName, '[\\/:*?"<>|]', '_')
 	$g_downloadFile = $g_installPath & $assetFile
 
-	LogW('Remote version: ' & $tag)
+	LogW('Remote tag: ' & $tag)
+	If $effectiveVersion <> $tag Then LogW('Effective version: ' & $effectiveVersion)
 	If $resolvedAsset <> $g_assetFile Then LogW('Resolved asset: ' & $g_assetFile & ' -> ' & $resolvedAsset)
 	LogW('Selected asset: ' & $assetName & ' (' & $assetSize & ' bytes)')
 
-	If Not DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody) Then
+	If Not DownloadAsset($assetUrl, $assetSize, $versionLabel, $releaseBody) Then
 		okExit()
 	EndIf
 
@@ -365,7 +418,9 @@ Func Main()
 		If $g_statusCompleteValue <> 0 Then GUICtrlSetData($g_statusCompleteValue, '0 %')
 	EndIf
 
-	If Not ProcessDownload($g_downloadFile, $g_installPath, $tag) Then
+	; The version directory cleanup matches on the bare version, so pass the
+	; effective version, not the display label ("tag (version)").
+	If Not ProcessDownload($g_downloadFile, $g_installPath, $effectiveVersion) Then
 		FatalError(T('Could not process the downloaded file:', '无法处理下载的文件：') & @CRLF & $g_downloadFile)
 		GUIDelete($g_statusForm)
 		CleanUpDownload()
@@ -379,13 +434,17 @@ Func Main()
 	EndIf
 	If $g_statusCompleteValue <> 0 Then GUICtrlSetData($g_statusCompleteValue, '100 %')
 	If $g_statusCloseButton <> 0 Then GUICtrlSetData($g_statusCloseButton, $g_tCloseButton)
-	IniWrite($g_iniFile, 'General', 'LastUpdatedVersion', $tag)
+	IniWrite($g_iniFile, 'General', 'LastUpdatedVersion', $versionLabel)
 	IniWrite($g_iniFile, 'General', 'LastUpdatedRepo', GetSoftwareName($g_softwareUrl))
 	If $releaseUrl <> '' Then IniWrite($g_iniFile, 'General', 'LastReleaseUrl', $releaseUrl)
+	; Moving-tag fallback: remember which exact release was installed so a
+	; republished tag (new nightly) is detected even without a version string.
+	If $releaseId <> '' Then IniWrite($g_iniFile, 'General', 'LastReleaseId', $releaseId)
+	If $publishedAt <> '' Then IniWrite($g_iniFile, 'General', 'LastReleasePublishedAt', $publishedAt)
 	CleanUpDownload()
 
 	If $g_didProcess Then
-		LogW('Update complete: ' & $tag)
+		LogW('Update complete: ' & $versionLabel)
 	Else
 		LogW('Download complete: ' & $g_downloadFile)
 	EndIf

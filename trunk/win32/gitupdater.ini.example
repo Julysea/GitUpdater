@@ -15,6 +15,11 @@
 ; [$ver] = latest tag without the leading v (v0.24.0-rc.1 -> 0.24.0-rc.1)
 ; [$tag] = full latest tag (v0.24.0-rc.1)
 ;
+; Moving tags (e.g. "nightly"): when the tag carries no version, [$ver]/[$tag]
+; are matched against the real asset file names and the captured text is used
+; as the version, e.g. SavageWind-[$ver]-windows.zip matches
+; SavageWind-0.7.0-beta.1-nightly.202612070021-windows.zip.
+;
 ; NOTE: [$ver] does NOT include the 'v' prefix. If the actual asset filename
 ; contains a 'v' before the version number (e.g. TriliumNotes-v0.107.0-...),
 ; you must write: TriliumNotes-v[$ver]-...

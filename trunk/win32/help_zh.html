@@ -68,6 +68,7 @@
   <tr><td><code>[$tag]</code></td><td>完整 tag</td><td><code>myapp-[$tag].zip</code> → <code>myapp-v1.5.zip</code></td></tr>
 </table>
 <div class="note">若实际文件名中包含 <code>v</code>（例如 <code>TriliumNotes-v0.107.0-windows-x64.zip</code>），要写成 <code>TriliumNotes-v[$ver]-windows-x64.zip</code>，否则替换结果缺少 <code>v</code>，会导致匹配失败。</div>
+<div class="note">滚动标签（如 <code>nightly</code>）：tag 本身不含版本号时，占位符会直接去匹配实际文件名并捕获其中的真实版本（详见 <a href="#version">第 6 节</a>）。例如配置 <code>SavageWind-[$ver]-windows.zip</code> 可匹配 <code>SavageWind-0.7.0-beta.1-nightly.202612070021-windows.zip</code>。</div>
 <p>如果找不到完全一致的资源名：</p>
 <ul>
   <li>会尝试找名字最接近的同类文件（扩展名需相同），并弹窗显示最接近的文件和相似度。默认下载最接近的文件；勾选“下载我在列表中选择的内容”后，改为下载你在列表中选中的文件；</li>
@@ -96,14 +97,16 @@
 <p>解压过程使用临时目录 <code>&lt;安装目录&gt;.gitupdater_tmp</code>，完成后删除。安装后还会清理名字形如版本号的旧版本目录（例如 <code>156.0.8078</code>），当前版本目录保留。</p>
 
 <h2 id="version">6. 版本判断</h2>
-<p>不解析语义版本，只比较最新 tag 字符串：与上次记录相同则跳过（显示“当前已是最新版本”），不同则更新。该记录同时绑定仓库名，换仓库后会重新检查。</p>
-<p>使用 <code>--force</code> 可以忽略相同 tag 的判断，强制重新下载。</p>
+<p>不解析语义版本，只比较版本字符串：与上次记录相同则跳过（显示“当前已是最新版本”），不同则更新。该记录同时绑定仓库名，换仓库后会重新检查。</p>
+<p>比较用的“版本”优先取自资源文件名：当配置的资源文件名含 <code>[$ver]</code> / <code>[$tag]</code> 占位符时，程序用占位符去匹配实际文件名，把占位符位置的真实内容作为版本号。这样即使仓库使用<b>滚动标签</b>（tag 永远是 <code>nightly</code>，真实版本在文件名里，如 <code>SavageWind-0.7.0-beta.1-nightly.202612070021-windows.zip</code>），也能正确显示和比较具体版本。</p>
+<p>兜底：如果连文件名里也提取不到版本（tag 与上次记录相同），程序还会比较该 Release 的 id 和发布时间——滚动标签被重新发布（如有新 nightly）时同样会触发更新。</p>
+<p>使用 <code>--force</code> 可以忽略版本判断，强制重新下载。</p>
 
 <h2 id="cli">7. 命令行参数</h2>
 <table>
   <tr><th>参数</th><th>说明</th></tr>
   <tr><td><code>--settings</code></td><td>打开设置窗口；点“确定”保存后退出，点“取消”不保存并退出</td></tr>
-  <tr><td><code>--force</code></td><td>跳过确认窗口和相同 tag 判断，直接更新</td></tr>
+  <tr><td><code>--force</code></td><td>跳过确认窗口和版本判断，直接更新</td></tr>
 </table>
 <pre>GitUpdater.exe --settings
 GitUpdater.exe --force</pre>
