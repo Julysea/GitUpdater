@@ -77,6 +77,7 @@ Global $g_processName = ''
 Global $g_deleteDownloaded = 'yes'
 Global $g_stripRoot = 'yes'
 Global $g_binPath = ''
+Global $g_autoUpdate = 'yes'
 Global $g_logFile = 'gitupdater.log'
 Global $g_apiToken = ''
 Global $g_userAgent = 'GitUpdater/1.0'
@@ -101,6 +102,8 @@ Global $g_statusCompleteLabel = 0
 Global $g_statusCompleteValue = 0
 Global $g_statusCloseButton = 0
 Global $g_statusOpenFolderButton = 0
+Global $g_statusUpdateButton = 0
+Global $g_statusHintLabel = 0
 Global $g_didProcess = False
 Global $g_updateApproved = False
 Global $g_downloadLastPercent = -1
@@ -115,6 +118,7 @@ Global $g_tCloseButton = '&Close'
 Global $g_tSettingsButton = '&Settings'
 Global $g_tHelpButton = '&Help'
 Global $g_tOpenFolderButton = '&Open folder'
+Global $g_tUpdateButton = '&Update'
 Global $g_tStatusFormTitle = 'GitUpdater Status'
 Global $g_tStatusDownloadLabel = 'Downloading'
 Global $g_tStatusCompleteLabel = 'Complete'
@@ -122,6 +126,7 @@ Global $g_tStatusExtractLabel = 'Extracting'
 Global $g_tStatusChangelogLabel = 'Release notes'
 Global $g_tUpdateCompleteLabel = 'Update complete'
 Global $g_tDownloadCompleteLabel = 'Download complete'
+Global $g_tDownloadedHintLabel = 'Downloaded. Click "Update" to install it now.'
 Global $g_tColon = ': '
 
 Main()
@@ -415,9 +420,28 @@ Func Main()
 	EndIf
 
 	$willProcess = (GetArchiveKind($assetName) <> '')
+
+	; "Auto update" off: stop here and let the user decide. The status window
+	; shows a prominent hint and an Update button; clicking it installs the
+	; download right away, closing keeps the file and exits.
+	If $willProcess And $g_autoUpdate <> 'yes' Then
+		ShowDownloadedPrompt()
+		If WaitForStatusUpdate() = 'update' Then
+			LogW('Update started by user from the download prompt')
+		Else
+			LogW('Update deferred by user: ' & $g_downloadFile)
+			GUIDelete($g_statusForm)
+			$g_statusForm = 0
+			CleanUpDownload()
+			okExit()
+		EndIf
+	EndIf
+
 	If $willProcess Then
 		If $g_statusDescription <> 0 Then GUICtrlSetData($g_statusDescription, $g_tStatusExtractLabel & $g_tColon)
 		If $g_statusCompleteValue <> 0 Then GUICtrlSetData($g_statusCompleteValue, '0 %')
+		If $g_statusHintLabel <> 0 Then GUICtrlSetState($g_statusHintLabel, $GUI_HIDE)
+		If $g_statusUpdateButton <> 0 Then GUICtrlSetState($g_statusUpdateButton, $GUI_HIDE)
 	EndIf
 
 	; The version directory cleanup matches on the bare version, so pass the

@@ -22,6 +22,8 @@ Func LoadSettings()
 	$g_stripRoot = IniRead($g_iniFile, 'Extract', 'StripRootFolder', $g_stripRoot)
 	$g_deleteDownloaded = IniRead($g_iniFile, 'Extract', 'DeleteDownloadedFiles', $g_deleteDownloaded)
 	$g_binPath = IniRead($g_iniFile, 'Extract', 'BinPath', $g_binPath)
+	$g_autoUpdate = StringLower(StringStripWS(IniRead($g_iniFile, 'General', 'AutoUpdate', $g_autoUpdate), 3))
+	If $g_autoUpdate <> 'yes' And $g_autoUpdate <> 'no' Then $g_autoUpdate = 'yes'
 
 	$g_suppressErrors = IniRead($g_iniFile, 'Error', 'SupressInetRead', $g_suppressErrors)
 
@@ -31,6 +33,7 @@ EndFunc
 
 Func SaveSettings()
 	IniWrite($g_iniFile, 'General', 'LogFile', $g_logFile)
+	IniWrite($g_iniFile, 'General', 'AutoUpdate', $g_autoUpdate)
 
 	IniWrite($g_iniFile, 'Internet', 'SoftwareUrl', $g_softwareUrl)
 	IniWrite($g_iniFile, 'Internet', 'AssetFile', $g_assetFile)

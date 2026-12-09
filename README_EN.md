@@ -21,6 +21,7 @@ It reads the latest release from the release host, downloads the specified relea
 * Confirmation window shows update details; updates only proceed after clicking "Yes"
 * Clicking "No" or closing the window cancels the update
 * Shows "Update complete" after finishing, waits for user to click "Close" before exiting; an "Open folder" button opens the software directory in Explorer
+* The settings window has an "Update automatically after the download finishes" checkbox (ticked by default): unticked, the window shows a hint and an "Update" button when the download finishes; click Update to install, or close the window to keep the file
 * Does not automatically start the updated application
 * Install directory is fixed to the folder containing `GitUpdater.exe`
 * Process check uses repository name + `.exe` (e.g., `dcupdater.exe`)
@@ -136,6 +137,7 @@ You can also add `--settings` at startup to reopen the settings window; "Ok" sav
 | Key | Default | Description |
 | --- | --- | --- |
 | `LogFile` | `gitupdater.log` | Log file path; leave empty to disable logging |
+| `AutoUpdate` | `yes` | `yes`: install the download right away after it finishes; `no`: the window shows a hint and an "Update" button after the download — click Update to install, or close the window to keep the file |
 
 ### `[Internet]`
 
@@ -305,14 +307,15 @@ GitUpdater.exe --force
    * Clicking "No" or closing the window exits without downloading
    * "Settings" → open the settings window: "Ok" saves and re-checks; "Cancel" returns to the confirmation window
 10. Show download progress and download the asset; retry on failure according to `DownloadRetries`.
-11. Process the downloaded file based on extension:
+11. If "Update automatically after the download finishes" is ticked (default), continue below; otherwise the window shows a hint and an Update button: click Update to install, click Close or close the window to keep the file and exit.
+12. Process the downloaded file based on extension:
     * zip / 7z / rar / tar / tar.gz / tar.bz2 / tar.xz → auto-extract
     * Other formats → download only
-12. Extract the specified path from the archive based on `BinPath` configuration (empty means extract all contents).
-13. Remove old version directories (directories with a different version number).
-14. Write `LastUpdatedVersion`, clean up downloaded files according to rules.
-15. Show "Update complete" or "Download complete", wait for user to click "Close" before exiting.
-16. **Does not start the updated application.**
+13. Extract the specified path from the archive based on `BinPath` configuration (empty means extract all contents).
+14. Remove old version directories (directories with a different version number).
+15. Write `LastUpdatedVersion`, clean up downloaded files according to rules.
+16. Show "Update complete" or "Download complete", wait for user to click "Close" before exiting.
+17. **Does not start the updated application.**
 
 ## Notes
 

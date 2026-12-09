@@ -57,12 +57,19 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 	$g_statusCompleteLabel = GUICtrlCreateLabel($g_tStatusCompleteLabel & $g_tColon, 8, 56, 110, 17)
 	$g_statusCompleteValue = GUICtrlCreateLabel('0 %', 120, 56, 384, 17)
 	$changelogLabel = GUICtrlCreateLabel($g_tStatusChangelogLabel & $g_tColon, 8, 80, 110, 17)
-	$changelogEdit = GUICtrlCreateEdit($changelogText, 8, 104, 496, 291, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_AUTOHSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_HSCROLL, $WS_VSCROLL))
+	$changelogEdit = GUICtrlCreateEdit($changelogText, 8, 104, 496, 272, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_AUTOHSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_HSCROLL, $WS_VSCROLL))
 	$g_statusOpenFolderButton = GUICtrlCreateButton($g_tOpenFolderButton, 294, 405, 130, 25, $WS_GROUP)
+	$g_statusUpdateButton = GUICtrlCreateButton($g_tUpdateButton, 344, 405, 80, 25, $WS_GROUP)
 	$g_statusCloseButton = GUICtrlCreateButton($g_tCancelButton, 432, 405, 80, 25, $WS_GROUP)
+	$g_statusHintLabel = GUICtrlCreateLabel('', 8, 382, 496, 17)
 	GUICtrlSetTip($g_statusOpenFolderButton, T('Open the folder', '打开文件夹'))
+	GUICtrlSetTip($g_statusUpdateButton, T('Extract the downloaded archive into the install folder', '把下载的压缩包解压安装到程序目录'))
+	GUICtrlSetColor($g_statusHintLabel, 0x0000AA)
 	GUICtrlSetState($g_statusOpenFolderButton, $GUI_HIDE)
+	GUICtrlSetState($g_statusUpdateButton, $GUI_HIDE)
+	GUICtrlSetState($g_statusHintLabel, $GUI_HIDE)
 	GUISetState(@SW_SHOW, $g_statusForm)
+	WinActivate($g_statusForm)
 
 	LogW('Downloading: ' & $assetUrl)
 	LogW('Destination: ' & $g_downloadFile)
@@ -151,6 +158,39 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 	GUICtrlSetState($g_statusOpenFolderButton, $GUI_SHOW)
 	LogW('Download complete: ' & $g_downloadFile)
 	Return True
+EndFunc
+
+; Shown after the download finished while "auto update" is off: a prominent
+; hint plus an Update button. The button click is handled by the caller's
+; message loop (WaitForStatusUpdate). Returns when the window closes.
+Func ShowDownloadedPrompt()
+	If $g_statusHintLabel = 0 Or $g_statusUpdateButton = 0 Then Return
+	GUICtrlSetData($g_statusDescription, $g_tDownloadCompleteLabel & $g_tColon)
+	GUICtrlSetData($g_statusCompleteValue, '100 %')
+	GUICtrlSetData($g_statusHintLabel, $g_tDownloadedHintLabel)
+	GUICtrlSetData($g_statusCloseButton, $g_tCloseButton)
+	GUICtrlSetState($g_statusOpenFolderButton, $GUI_HIDE)
+	GUICtrlSetState($g_statusHintLabel, $GUI_SHOW)
+	GUICtrlSetState($g_statusUpdateButton, $GUI_SHOW)
+	GUICtrlSetState($g_statusUpdateButton, $GUI_FOCUS)
+	WinActivate($g_statusForm)
+EndFunc
+
+; Wait until the user clicks Update, Close or closes the window.
+; Returns 'update' or 'close'.
+Func WaitForStatusUpdate()
+	Local $msg = 0
+	While True
+		$msg = GUIGetMsg()
+		If $msg <> 0 Then
+			If $msg = $GUI_EVENT_CLOSE Or $msg = $g_statusCloseButton Then Return 'close'
+			If $msg = $g_statusUpdateButton Then Return 'update'
+			If $msg = $g_statusOpenFolderButton Then
+				LogW('Opening install folder: ' & $g_installPath)
+				ShellExecute($g_installPath)
+			EndIf
+		EndIf
+	WEnd
 EndFunc
 
 Func CleanUpDownload($force = False)

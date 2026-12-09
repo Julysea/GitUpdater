@@ -32,6 +32,10 @@
 
 [General]
 LogFile=gitupdater.log
+; yes: install the download right away after it finishes (default).
+; no: after the download the status window shows a hint and an Update
+; button; click it to install, or close the window to keep the file.
+AutoUpdate=yes
 
 [Internet]
 SoftwareUrl=

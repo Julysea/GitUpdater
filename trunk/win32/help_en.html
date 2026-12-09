@@ -47,6 +47,7 @@
   <li>After the update finishes, the window shows “Update complete”. Click Close to exit, or “Open folder” to view the software directory in Explorer.</li>
 </ol>
 <div class="note">GitUpdater only updates files; it <b>never launches</b> the updated application. Close the application before updating, otherwise files may be locked and the update fails.</div>
+<div class="tip">The “Update automatically after the download finishes” setting is ticked by default: the download is installed right away. Unticked, the window shows a hint and an <b>Update button</b> when the download finishes; click Update to install, or close the window to keep the file and install it later.</div>
 
 <h2 id="settings">2. Settings</h2>
 <table>
@@ -55,6 +56,7 @@
   <tr><td>Asset file</td><td><b>Required.</b> Name of the release asset to download, identical to the published file name (case-insensitive). Version placeholders are supported, see <a href="#asset">section 3</a>.</td></tr>
   <tr><td>Delete downloaded archive after extraction</td><td>Deletes the downloaded file after a successful extraction. Download-only mode (non-archive formats) always keeps the file.</td></tr>
   <tr><td>Strip a single root folder from the archive</td><td>When the archive contains exactly one top-level folder, its contents are copied directly into the install folder instead of nesting it.</td></tr>
+  <tr><td>Update automatically after the download finishes</td><td>Ticked by default: the download is installed right away. Unticked: the window shows a hint and an <b>Update button</b> when the download finishes; click Update to install, or close the window to keep the file.</td></tr>
   <tr><td>Extract path in archive</td><td>Extract only one subfolder of the archive; empty means everything. See <a href="#binpath">section 4</a>.</td></tr>
   <tr><td>Log file</td><td>Log path, default <code>gitupdater.log</code> (relative to the exe folder). Empty disables logging.</td></tr>
 </table>
@@ -116,6 +118,7 @@ GitUpdater.exe --force</pre>
 <table>
   <tr><th>Section / key</th><th>Default</th><th>Description</th></tr>
   <tr><td><code>[General] LogFile</code></td><td><code>gitupdater.log</code></td><td>Log path, empty disables logging</td></tr>
+  <tr><td><code>[General] AutoUpdate</code></td><td><code>yes</code></td><td><code>yes</code> installs the download right away; <code>no</code> shows a hint and an Update button after the download and lets the user decide</td></tr>
   <tr><td><code>[Internet] SoftwareUrl</code></td><td>empty</td><td>Repository URL</td></tr>
   <tr><td><code>[Internet] AssetFile</code></td><td>empty</td><td>Asset file name</td></tr>
   <tr><td><code>[Internet] UserAgent</code></td><td><code>GitUpdater/1.0</code></td><td>User-Agent for release host API requests</td></tr>
