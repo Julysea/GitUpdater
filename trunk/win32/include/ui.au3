@@ -7,6 +7,26 @@
 #include <StaticConstants.au3>
 #include <WindowsConstants.au3>
 #include <ComboConstants.au3>
+#include <ProgressConstants.au3>
+
+; Progress of the settings re-check (see _SettingsProgressTick). The Adlib
+; tick can only reach globals, so the control id and the start time live here.
+Global $g_settingsProgTimer = 0
+Global $g_settingsProgCtrl = 0
+; Release JSON fetched by the settings dialog. The recursive Main() reuses it
+; instead of fetching again, so no blank gap remains between the dialog and
+; the next window.
+Global $g_settingsJson = ''
+
+; Adlib tick: fill the settings progress bar in real time (0 -> 100 over
+; 2 seconds, capped). Runs while FetchRelease blocks, driven by the GUI
+; message pump inside the network layer.
+Func _SettingsProgressTick()
+	If $g_settingsProgCtrl = 0 Then Return
+	Local $pct = Int(TimerDiff($g_settingsProgTimer) / 20)
+	If $pct > 100 Then $pct = 100
+	GUICtrlSetData($g_settingsProgCtrl, $pct)
+EndFunc
 
 Func CheckboxValue($ctrl)
 	If GUICtrlRead($ctrl) = $GUI_CHECKED Then Return 'yes'
@@ -65,8 +85,14 @@ EndFunc
 ;                      on 'cancel' and restarts the check on 'ok'.
 ; The dialog always has two buttons: 确定 saves and returns 'ok',
 ; 取消 / close discards and returns 'cancel'. Values are only applied on 'ok'.
+;
+; On 'ok' the new configuration is saved and the release is re-checked right
+; here, while the dialog stays open and shows a progress indicator. This keeps
+; the window on screen during the (possibly slow) network request instead of
+; leaving a blank gap before the next window appears. On failure the dialog
+; stays open with an inline error so the configuration can be corrected.
 Func ShowSettings($mode = 'initial')
-	Local $form = GUICreate(T('GitUpdater Settings', 'GitUpdater 设置'), 520, 554)
+	Local $form = GUICreate(T('GitUpdater Settings', 'GitUpdater 设置'), 520, 570)
 	Local $lblSoftware = GUICtrlCreateLabel(T('Repository URL:', '仓库地址：'), 8, 10, 496, 17)
 	Local $hintSoftware = GUICtrlCreateLabel(T('Example: https://github.com/doublecmd/dcupdater', '示例：https://github.com/doublecmd/dcupdater'), 8, 30, 496, 17)
 	Local $edtSoftware = GUICtrlCreateInput($g_softwareUrl, 8, 50, 496, 21)
@@ -90,13 +116,18 @@ Func ShowSettings($mode = 'initial')
 	Local $btnOk = GUICtrlCreateButton($g_tOKButton, 416, 492, 80, 25, $WS_GROUP)
 	Local $btnCancel = GUICtrlCreateButton($g_tCancelButton, 330, 492, 80, 25, $WS_GROUP)
 	Local $btnHelp = GUICtrlCreateButton($g_tHelpButton, 8, 492, 80, 25, $WS_GROUP)
+	Local $lblBusy = GUICtrlCreateLabel('', 8, 520, 496, 30)
+	Local $progBusy = GUICtrlCreateProgress(8, 552, 496, 12, $PBS_MARQUEE)
 	Local $msg = 0
+	Local $inputs[10] = [$edtSoftware, $edtAsset, $chkDelete, $chkStrip, $chkAuto, $edtBinPath, $chkProxy, $edtProxy, $edtLog, $btnHelp]
+	Local $i = 0
 
 	GUICtrlSetColor($hintSoftware, 0x666666)
 	GUICtrlSetColor($hintAsset1, 0x666666)
 	GUICtrlSetColor($hintAsset2, 0x666666)
 	GUICtrlSetColor($lblArchiveFormats, 0x666666)
 	GUICtrlSetColor($hintProxy, 0x666666)
+	GUICtrlSetColor($lblBusy, 0x0000AA)
 
 	GUICtrlSetTip($edtSoftware, T('Repository URL: GitHub, Gitea/Forgejo (e.g. https://git.example.com/owner/repo) or GitLab. A Releases page URL works too.', '仓库地址：支持 GitHub、Gitea/Forgejo（如 https://git.example.com/owner/repo）和 GitLab；也可以直接粘贴 Releases 页面地址。'))
 	GUICtrlSetTip($edtAsset, T('Asset file name. Use [$ver] for the latest version without the leading v (e.g. v0.107.0 -> 0.107.0), and [$tag] for the full tag. If the actual filename contains a v (e.g. TriliumNotes-v0.107.0-...), write it as TriliumNotes-v[$ver]-.... With a moving tag (e.g. "nightly") the version is taken from the real file name, so [$ver] still matches.', '资源文件名。[$ver] 表示最新版本号（去掉开头的 v，如 v0.107.0 -> 0.107.0），[$tag] 表示完整标签。如果实际文件名中包含 v（如 TriliumNotes-v0.107.0-...），需要写成 TriliumNotes-v[$ver]-...。滚动标签（如 nightly）下，版本号取自实际文件名，[$ver] 依然可以匹配。'))
@@ -116,53 +147,135 @@ Func ShowSettings($mode = 'initial')
 	If $g_stripRoot = 'yes' Then GUICtrlSetState($chkStrip, $GUI_CHECKED)
 	If $g_autoUpdate = 'yes' Then GUICtrlSetState($chkAuto, $GUI_CHECKED)
 
+	; The busy indicator is hidden until the first 'ok'.
+	GUICtrlSetState($lblBusy, $GUI_HIDE)
+	GUICtrlSetState($progBusy, $GUI_HIDE)
+
 	LogW('Settings opened: ' & $mode)
 	GUISetState(@SW_SHOW, $form)
-	While True
-		$msg = GUIGetMsg()
-		If $msg <> 0 Then
-			Switch $msg
-				Case $GUI_EVENT_CLOSE, $btnCancel
-					GUIDelete($form)
-					Return 'cancel'
-				Case $btnHelp
-					ShowHelp()
-				Case $chkProxy
-					If GUICtrlRead($chkProxy) = $GUI_CHECKED Then
-						GUICtrlSetState($edtProxy, $GUI_ENABLE)
-					Else
-						GUICtrlSetState($edtProxy, $GUI_DISABLE)
-					EndIf
-				Case $btnOk
-					If StringStripWS(GUICtrlRead($edtSoftware), 3) = '' Or StringStripWS(GUICtrlRead($edtAsset), 3) = '' Then
-						MsgBox($MB_ICONWARNING, 'GitUpdater', T('Please enter the repository URL and asset file.', '请填写仓库地址和资源文件。'))
-					ElseIf GUICtrlRead($chkProxy) = $GUI_CHECKED And StringStripWS(GUICtrlRead($edtProxy), 3) = '' Then
-						MsgBox($MB_ICONWARNING, 'GitUpdater', T('Please enter the proxy address, e.g. http://127.0.0.1:7890 or socks5://127.0.0.1:1080.', '请填写代理地址，例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080。'))
-					Else
-						ExitLoop
-					EndIf
-			EndSwitch
+
+	; Outer loop: message loop -> apply -> save -> re-check. A failed
+	; re-check returns here so the user can correct the values in place.
+	Local $retry = True
+	While $retry
+		$retry = False
+		While True
+			$msg = GUIGetMsg()
+			If $msg <> 0 Then
+				Switch $msg
+					Case $GUI_EVENT_CLOSE, $btnCancel
+						GUIDelete($form)
+						Return 'cancel'
+					Case $btnHelp
+						ShowHelp()
+					Case $chkProxy
+						If GUICtrlRead($chkProxy) = $GUI_CHECKED Then
+							GUICtrlSetState($edtProxy, $GUI_ENABLE)
+						Else
+							GUICtrlSetState($edtProxy, $GUI_DISABLE)
+						EndIf
+					Case $btnOk
+						If StringStripWS(GUICtrlRead($edtSoftware), 3) = '' Or StringStripWS(GUICtrlRead($edtAsset), 3) = '' Then
+							MsgBox($MB_ICONWARNING, 'GitUpdater', T('Please enter the repository URL and asset file.', '请填写仓库地址和资源文件。'))
+						ElseIf GUICtrlRead($chkProxy) = $GUI_CHECKED And StringStripWS(GUICtrlRead($edtProxy), 3) = '' Then
+							MsgBox($MB_ICONWARNING, 'GitUpdater', T('Please enter the proxy address, e.g. http://127.0.0.1:7890 or socks5://127.0.0.1:1080.', '请填写代理地址，例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080。'))
+						Else
+							ExitLoop
+						EndIf
+				EndSwitch
+			EndIf
+		WEnd
+
+		$g_softwareUrl = StringStripWS(GUICtrlRead($edtSoftware), 3)
+		$g_assetFile = StringStripWS(GUICtrlRead($edtAsset), 3)
+		$g_deleteDownloaded = CheckboxValue($chkDelete)
+		$g_stripRoot = CheckboxValue($chkStrip)
+		$g_autoUpdate = CheckboxValue($chkAuto)
+		If GUICtrlRead($chkProxy) = $GUI_CHECKED Then
+			$g_proxyMode = 'manual'
+		Else
+			$g_proxyMode = 'system'
 		EndIf
+		$g_proxyServer = StringStripWS(GUICtrlRead($edtProxy), 3)
+		$g_binPath = StringStripWS(GUICtrlRead($edtBinPath), 3)
+		$g_logFile = StringStripWS(GUICtrlRead($edtLog), 3)
+
+		; 确定 = save and return. The caller decides whether to continue or exit.
+		SaveSettings()
+
+		; Re-check the new configuration right here, with the dialog still open
+		; and a progress indicator visible. Without this the dialog would close
+		; first and the (possibly slow) release check would run with no window at
+		; all, leaving a blank gap of one to tens of seconds.
+		For $i = 0 To UBound($inputs) - 1
+			GUICtrlSetState($inputs[$i], $GUI_DISABLE)
+		Next
+		GUICtrlSetState($btnOk, $GUI_DISABLE)
+		GUICtrlSetState($btnCancel, $GUI_DISABLE)
+		GUICtrlSetColor($lblBusy, 0x0000AA)
+		GUICtrlSetData($lblBusy, T('Saving configuration, checking the repository...', '正在保存配置并检查仓库...'))
+		GUICtrlSetState($lblBusy, $GUI_SHOW)
+		GUICtrlSetState($progBusy, $GUI_SHOW)
+		GUICtrlSendMsg($progBusy, $PBM_SETMARQUEE, 0, 0)
+		GUICtrlSetData($progBusy, 0)
+		GUISetState(@SW_DISABLE, $form)
+
+		; The bar fills 0 -> 100 over 2 seconds. A fast check must not make the
+		; bar flash by: wait until the animation finished before closing. A slow
+		; check keeps the bar moving in real time (elapsed / 2 s, capped at 100)
+		; so the user sees that work is still happening. The tick runs while the
+		; fetch blocks, driven by the GUI message pump inside the network layer.
+		$g_settingsProgCtrl = $progBusy
+		$g_settingsProgTimer = TimerInit()
+		AdlibRegister('_SettingsProgressTick', 50)
+
+		Local $json = FetchRelease()
+		Local $errCode = @error
+		Local $httpStatus = @extended
+
+		AdlibUnRegister('_SettingsProgressTick')
+		$g_settingsProgCtrl = 0
+		; Finish the animation: a fast check still shows the full 0 -> 100 run.
+		While TimerDiff($g_settingsProgTimer) < 2000
+			GUICtrlSetData($progBusy, Int(TimerDiff($g_settingsProgTimer) / 20))
+			Sleep(30)
+		WEnd
+		GUICtrlSetData($progBusy, 100)
+		Sleep(150)
+
+		GUISetState(@SW_ENABLE, $form)
+
+		If Not $errCode Then
+			; Hand the fetched release to the caller so the next check does not
+			; repeat the network request (no blank gap before the next window).
+			$g_settingsJson = $json
+			GUIDelete($form)
+			Return 'ok'
+		EndIf
+
+		; Failed: keep the dialog open, show the reason inline and let the user
+		; correct the configuration. The error text mirrors the standalone error
+		; dialog used on the first check.
+		For $i = 0 To UBound($inputs) - 1
+			GUICtrlSetState($inputs[$i], $GUI_ENABLE)
+		Next
+		GUICtrlSetState($btnOk, $GUI_ENABLE)
+		GUICtrlSetState($btnCancel, $GUI_ENABLE)
+		If $g_proxyMode <> 'manual' Then GUICtrlSetState($edtProxy, $GUI_DISABLE)
+
+		Local $errorMsg = T('Could not read release information:', '无法获取 Release 信息：') & $g_softwareUrl
+		If $httpStatus > 0 Then
+			$errorMsg &= @CRLF & T('HTTP Status: ', 'HTTP 状态：') & $httpStatus
+		ElseIf $g_netLastError <> '' Then
+			$errorMsg &= @CRLF & T('Reason: ', '原因：') & $g_netLastError
+		EndIf
+		GUICtrlSetColor($lblBusy, 0xCC0000)
+		GUICtrlSetData($lblBusy, $errorMsg)
+		GUICtrlSetState($progBusy, $GUI_HIDE)
+		WinActivate($form)
+		LogW('[ERROR] Settings re-check failed: ' & $errorMsg)
+		$retry = True
 	WEnd
-
-	$g_softwareUrl = StringStripWS(GUICtrlRead($edtSoftware), 3)
-	$g_assetFile = StringStripWS(GUICtrlRead($edtAsset), 3)
-	$g_deleteDownloaded = CheckboxValue($chkDelete)
-	$g_stripRoot = CheckboxValue($chkStrip)
-	$g_autoUpdate = CheckboxValue($chkAuto)
-	If GUICtrlRead($chkProxy) = $GUI_CHECKED Then
-		$g_proxyMode = 'manual'
-	Else
-		$g_proxyMode = 'system'
-	EndIf
-	$g_proxyServer = StringStripWS(GUICtrlRead($edtProxy), 3)
-	$g_binPath = StringStripWS(GUICtrlRead($edtBinPath), 3)
-	$g_logFile = StringStripWS(GUICtrlRead($edtLog), 3)
-
-	; 确定 = save and return. The caller decides whether to continue or exit.
-	SaveSettings()
-	GUIDelete($form)
-	Return 'ok'
 EndFunc
 
 Func ConfirmUpdate($repo, $current, $version, $notes)

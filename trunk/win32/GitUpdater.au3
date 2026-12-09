@@ -232,6 +232,14 @@ Func Main()
 	Local $httpStatus = 0
 	Local $errorMsg = ''
 	While True
+		If $g_settingsJson <> '' Then
+			; The settings dialog already checked successfully with the current
+			; configuration; reuse its result instead of repeating the network
+			; request, so the next window appears without a blank gap.
+			$json = $g_settingsJson
+			$g_settingsJson = ''
+			ExitLoop
+		EndIf
 		$json = FetchRelease()
 		If Not @error Then ExitLoop
 

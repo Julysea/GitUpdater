@@ -28,6 +28,7 @@ Global $g_curlProgressFunc = ''
 Global $g_curlFallbackTotal = 0
 Global $g_curlReceived = 0
 Global $g_curlTotal = 0
+Global $g_curlPumpGui = False   ; pump GUI messages inside the transfer loop
 
 Global Const $NET_CURL_DLL = 'libcurl-x64.dll'
 Global Const $NET_CURL_TMP = 'GitUpdater_libcurl_8.23.0.dll'
@@ -411,6 +412,8 @@ Func _NetTransfer($url, $headers, $file, $callback = '', $fallbackTotal = 0)
 		DllCall($g_curlDll, 'int', 'curl_multi_perform', 'ptr', $hMulti, 'ptr', DllStructGetPtr($tRunning))
 		If DllStructGetData($tRunning, 1) = 0 Then ExitLoop
 		DllCall($g_curlDll, 'int', 'curl_multi_poll', 'ptr', $hMulti, 'ptr', 0, 'uint', 0, 'int', 100, 'ptr', 0)
+		; Keep the GUI responsive while waiting (settings re-check, ...).
+		If $g_curlPumpGui Then GUIGetMsg()
 		If $g_curlProgressFunc <> '' Then
 			If Call($g_curlProgressFunc, $g_curlReceived, $g_curlTotal) = False Then
 				$canceled = True
@@ -465,12 +468,16 @@ Func NetGet($url, $headers = '')
 	Local $ok = False
 	Local $err = 0
 	Local $status = 0
+	Local $prevPump = $g_curlPumpGui
 
 	If FileExists($tmp) Then FileDelete($tmp)
 
+	; API calls are short; keep any visible window responsive while waiting.
+	$g_curlPumpGui = True
 	$ok = _NetTransfer($url, $headers, $tmp)
 	$err = @error
 	$status = @extended
+	$g_curlPumpGui = $prevPump
 
 	If FileExists($tmp) Then
 		$h = FileOpen($tmp, 16)
