@@ -318,13 +318,13 @@ Func Main()
 		EndIf
 		If ($versionLabel <> $tag) Or $sameRelease Then
 			LogW('Already up to date: ' & $versionLabel)
-			$noUpdateChoice = ShowNoUpdate($versionLabel)
+			$noUpdateChoice = ShowRelease($g_softwareUrl, '', $versionLabel, $releaseBody, True)
 			While $noUpdateChoice = 'settings'
 				If RedefineSettings() = 'ok' Then
 					Main()
 					okExit()
 				EndIf
-				$noUpdateChoice = ShowNoUpdate($versionLabel)
+				$noUpdateChoice = ShowRelease($g_softwareUrl, '', $versionLabel, $releaseBody, True)
 			WEnd
 			okExit()
 		EndIf
@@ -340,14 +340,14 @@ Func Main()
 				$currentText = T('(not installed)', '(未安装)')
 			EndIf
 		EndIf
-		Local $confirmResult = ConfirmUpdate($g_softwareUrl, $currentText, $versionLabel, $releaseBody)
+		Local $confirmResult = ShowRelease($g_softwareUrl, $currentText, $versionLabel, $releaseBody)
 		While $confirmResult = 'settings'
 			LogW('Redefining configuration from update prompt')
 			If RedefineSettings() = 'ok' Then
 				Main()
 				okExit()
 			EndIf
-			$confirmResult = ConfirmUpdate($g_softwareUrl, $currentText, $versionLabel, $releaseBody)
+			$confirmResult = ShowRelease($g_softwareUrl, $currentText, $versionLabel, $releaseBody)
 		WEnd
 		If $confirmResult = 'yes' Then
 			; Continue this run instead of restarting: a restart would show

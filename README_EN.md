@@ -15,7 +15,7 @@ It reads the latest release from the release host, downloads the specified relea
 * Reads the first entry of the Releases list, matching the order shown on the Releases page
 * Uses download links from the release notes when a release has no attached assets
 * Compares only the latest tag string: skips if the same, updates if different; no rc/beta semantic version comparison
-* Shows "Already up to date" when no update is needed, with a "Settings" button (saving the configuration immediately re-checks for updates) and a "Close" button
+* Shows "Already up to date" in the same update window when no update is needed, with a "Settings" button (saving the configuration immediately re-checks for updates) and a "Close" button
 * The settings window has only two buttons, "Ok" and "Cancel": "Ok" saves and returns to the previous window; "Cancel" or closing the window discards changes and returns to the previous window. On first run and with `--settings`, both exit the program
 * Download progress, automatic retry on failure, release notes
 * Confirmation window shows update details; updates only proceed after clicking "Yes"
@@ -258,7 +258,7 @@ GitUpdater handles files automatically based on the file extension, no extractio
 
 GitUpdater **does not parse version numbers**; it only compares the latest tag string:
 
-* Previous: `v0.24.0-rc.1`, latest: `v0.24.0-rc.1` → skip, shows "Already up to date" with "Settings" and "Close" buttons
+* Previous: `v0.24.0-rc.1`, latest: `v0.24.0-rc.1` → skip, the same window shows "Already up to date" with "Settings" and "Close" buttons
 * Previous: `v0.24.0-rc.1`, latest: `v0.24.0-rc.2` → update
 * Previous: `v0.24.0-rc.1`, latest: `v0.24.0` → update
 
@@ -296,8 +296,8 @@ GitUpdater.exe --force
 6. Read `tag_name`, the release notes (`body`, or `description` on GitLab), and `assets`; when there are no attachments, use the links from the release notes instead.
 7. Replace `[$ver]` / `[$tag]`, match assets by full file name.
 8. Compare the latest tag with `LastUpdatedVersion` (and verify `LastUpdatedRepo` still matches the configured repository):
-   * Same and no `--force` → show "Already up to date":
-       * "Settings" → open the settings window: "Ok" saves and restarts the check; "Cancel" returns to the "Already up to date" window without a new request
+   * Same and no `--force` → the update window shows "Already up to date" (the same window as for an update; the buttons become "Settings" and "Close"):
+       * "Settings" → open the settings window: "Ok" saves and restarts the check; "Cancel" returns to that window without a new request
        * "Close" → exit
    * Same and with `--force` → continue updating
    * Different → continue

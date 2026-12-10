@@ -278,21 +278,58 @@ Func ShowSettings($mode = 'initial')
 	WEnd
 EndFunc
 
-Func ConfirmUpdate($repo, $current, $version, $notes)
+; The single release window. It is used for both a new release and the
+; "already up to date" case, so there is no separate window for the latter.
+; $upToDate = True shows the header, the repository, one "latest version" line
+; and the hint that the configuration can be redefined; the Yes/No buttons are
+; replaced by Close, so the function returns 'no' when the window is closed.
+; $upToDate = False shows the installed/available versions and the release
+; notes with Yes/No buttons.
+; Returns 'yes' (update/download), 'settings' or 'no' (close or decline).
+Func ShowRelease($repo, $current, $version, $notes, $upToDate = False)
 	Local $form = GUICreate('GitUpdater - ' & GetSoftwareName($repo), 520, 500)
-	Local $lblTitle = GUICtrlCreateLabel(T('A new version is available.', '发现新版本。'), 8, 10, 496, 17)
-	Local $lblRepo = GUICtrlCreateLabel(T('Repository: ', '仓库：') & $repo, 8, 36, 496, 17)
-	Local $lblCurrent = GUICtrlCreateLabel(T('Installed: ', '当前版本：') & $current, 8, 60, 496, 17)
-	Local $lblVersion = GUICtrlCreateLabel(T('Available: ', '可用版本：') & $version, 8, 84, 496, 17)
-	Local $lblNotes = GUICtrlCreateLabel(T('Release notes:', '更新内容：'), 8, 112, 496, 17)
-	Local $editNotes = GUICtrlCreateEdit(PrepareNotes($notes), 8, 134, 496, 300, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_AUTOHSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_HSCROLL, $WS_VSCROLL))
-	Local $btnSettings = GUICtrlCreateButton($g_tSettingsButton, 202, 450, 120, 25, $WS_GROUP)
-	Local $btnYes = GUICtrlCreateButton($g_tYesButton, 416, 450, 80, 25, $WS_GROUP)
-	Local $btnNo = GUICtrlCreateButton($g_tNoButton, 330, 450, 80, 25, $WS_GROUP)
+	Local $lblTitle = 0
+	Local $lblVersion = 0
+	Local $lblHint = 0
+	Local $btnYes = 0
+	Local $btnNo = 0
+	Local $btnClose = 0
 	Local $msg = 0
 
+	If $upToDate Then
+		$lblTitle = GUICtrlCreateLabel(T('You already have the latest version.', '当前已是最新版本。'), 8, 10, 496, 17)
+		GUICtrlCreateLabel(T('Repository: ', '仓库：') & $repo, 8, 36, 496, 17)
+		$lblVersion = GUICtrlCreateLabel(T('Latest version: ', '最新版本：') & $version, 8, 60, 496, 17)
+		$lblHint = GUICtrlCreateLabel(T('Repository or asset changed? Redefine the configuration.', '仓库或资源文件有变化？可以重新定义配置。'), 8, 84, 496, 17)
+	Else
+		$lblTitle = GUICtrlCreateLabel(T('A new version is available.', '发现新版本。'), 8, 10, 496, 17)
+		GUICtrlCreateLabel(T('Repository: ', '仓库：') & $repo, 8, 36, 496, 17)
+		GUICtrlCreateLabel(T('Installed: ', '当前版本：') & $current, 8, 60, 496, 17)
+		$lblVersion = GUICtrlCreateLabel(T('Available: ', '可用版本：') & $version, 8, 84, 496, 17)
+	EndIf
+	GUICtrlCreateLabel(T('Release notes:', '更新内容：'), 8, 112, 496, 17)
+	GUICtrlCreateEdit(PrepareNotes($notes), 8, 134, 496, 300, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_AUTOHSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_HSCROLL, $WS_VSCROLL))
+	Local $btnSettings = GUICtrlCreateButton($g_tSettingsButton, 202, 450, 120, 25, $WS_GROUP)
+	If $upToDate Then
+		$btnClose = GUICtrlCreateButton($g_tCloseButton, 416, 450, 80, 25, $WS_GROUP)
+	Else
+		$btnYes = GUICtrlCreateButton($g_tYesButton, 416, 450, 80, 25, $WS_GROUP)
+		$btnNo = GUICtrlCreateButton($g_tNoButton, 330, 450, 80, 25, $WS_GROUP)
+	EndIf
+
+	If $upToDate Then
+		; The "already up to date" state is good news, so its status lines are
+		; green; the hint stays grey.
+		GUICtrlSetColor($lblTitle, 0x008000)
+		GUICtrlSetColor($lblVersion, 0x008000)
+		GUICtrlSetColor($lblHint, 0x666666)
+	EndIf
 	GUICtrlSetTip($btnSettings, T('Redefine the configuration, then check for updates again', '重新定义配置，然后重新检查更新'))
-	GUICtrlSetState($btnYes, $GUI_FOCUS)
+	If $upToDate Then
+		GUICtrlSetState($btnClose, $GUI_FOCUS)
+	Else
+		GUICtrlSetState($btnYes, $GUI_FOCUS)
+	EndIf
 	GUISetState(@SW_SHOW, $form)
 	WinActivate($form)
 
@@ -300,9 +337,9 @@ Func ConfirmUpdate($repo, $current, $version, $notes)
 		$msg = GUIGetMsg()
 		If $msg <> 0 Then
 			Switch $msg
-				Case $GUI_EVENT_CLOSE, $btnNo
+				Case $GUI_EVENT_CLOSE, $btnNo, $btnClose
 					GUIDelete($form)
-					Return False
+					Return 'no'
 				Case $btnYes
 					GUIDelete($form)
 					Return 'yes'
@@ -470,37 +507,6 @@ Func PickAssetFromList($configured, $resolved, $version, $assets, ByRef $picked)
 					EndIf
 					GUIDelete($form)
 					Return 'yes'
-				Case $btnSettings
-					GUIDelete($form)
-					Return 'settings'
-			EndSwitch
-		EndIf
-	WEnd
-EndFunc
-
-; Shows the "already up to date" window. Returns 'close' or 'settings'.
-Func ShowNoUpdate($tag)
-	Local $form = GUICreate('GitUpdater - ' & GetSoftwareName($g_softwareUrl), 460, 200)
-	Local $lblTitle = GUICtrlCreateLabel(T('You already have the latest version.', '当前已是最新版本。'), 16, 20, 428, 17)
-	Local $lblVersion = GUICtrlCreateLabel(T('Latest version: ', '最新版本：') & $tag, 16, 52, 428, 17)
-	Local $lblHint = GUICtrlCreateLabel(T('Repository or asset changed? Redefine the configuration.', '仓库或资源文件有变化？可以重新定义配置。'), 16, 92, 428, 17)
-	Local $btnSettings = GUICtrlCreateButton($g_tSettingsButton, 232, 160, 120, 25, $WS_GROUP)
-	Local $btnClose = GUICtrlCreateButton($g_tCloseButton, 364, 160, 80, 25, $WS_GROUP)
-	Local $msg = 0
-
-	GUICtrlSetColor($lblHint, 0x666666)
-	GUICtrlSetTip($btnSettings, T('Open the settings window and check for updates again', '打开设置窗口，保存后重新检查更新'))
-	GUICtrlSetState($btnClose, $GUI_FOCUS)
-	GUISetState(@SW_SHOW, $form)
-	WinActivate($form)
-
-	While True
-		$msg = GUIGetMsg()
-		If $msg <> 0 Then
-			Switch $msg
-				Case $GUI_EVENT_CLOSE, $btnClose
-					GUIDelete($form)
-					Return 'close'
 				Case $btnSettings
 					GUIDelete($form)
 					Return 'settings'
