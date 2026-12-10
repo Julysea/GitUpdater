@@ -10,19 +10,45 @@
 Func DownloadProgress($received, $total)
 	Local $completed = -1
 	Local $msg = 0
+	Local $speedText = ''
+	Local $now = 0
+	Local $dt = 0
+	Local $inst = 0
+
+	; Smoothed download speed: sample the byte counter about once per second
+	; and keep an exponential moving average so the display stays stable.
+	$now = TimerInit()
+	If $g_downloadSpeedTimer = 0 Then
+		$g_downloadSpeedTimer = $now
+		$g_downloadSpeedBytes = $received
+	Else
+		$dt = TimerDiff($g_downloadSpeedTimer)
+		If $dt >= 500 Then
+			$inst = ($received - $g_downloadSpeedBytes) * 1000 / $dt
+			If $g_downloadSpeed = 0 Then
+				$g_downloadSpeed = $inst
+			Else
+				$g_downloadSpeed = $g_downloadSpeed * 0.5 + $inst * 0.5
+			EndIf
+			$g_downloadSpeedTimer = $now
+			$g_downloadSpeedBytes = $received
+		EndIf
+	EndIf
+	$speedText = FormatSpeed($g_downloadSpeed)
 
 	If $total > 0 Then
 		$completed = Round($received / $total * 100)
 		If $completed > 100 Then $completed = 100
 	EndIf
 
-	If $completed <> $g_downloadLastPercent Then
+	If $completed <> $g_downloadLastPercent Or $speedText <> $g_downloadLastSpeedText Then
 		If $completed >= 0 Then
-			GUICtrlSetData($g_statusCompleteValue, $completed & ' %')
+			GUICtrlSetData($g_statusCompleteValue, $completed & ' %' & $speedText)
 		Else
-			GUICtrlSetData($g_statusCompleteValue, Round($received / 1048576, 1) & ' MB')
+			GUICtrlSetData($g_statusCompleteValue, Round($received / 1048576, 1) & ' MB' & $speedText)
 		EndIf
 		$g_downloadLastPercent = $completed
+		$g_downloadLastSpeedText = $speedText
 	EndIf
 
 	$msg = GUIGetMsg()
@@ -32,6 +58,32 @@ Func DownloadProgress($received, $total)
 		Return False
 	EndIf
 	Return True
+EndFunc
+
+; Human-readable speed: "  ·  3.2 MB/s", or '' while the speed is unknown.
+Func FormatSpeed($bytesPerSec)
+	If $bytesPerSec <= 0 Then Return ''
+	Local $value = $bytesPerSec
+	Local $unit = 'B/s'
+	If $value >= 1073741824 Then
+		$value /= 1073741824
+		$unit = 'GB/s'
+	ElseIf $value >= 1048576 Then
+		$value /= 1048576
+		$unit = 'MB/s'
+	ElseIf $value >= 1024 Then
+		$value /= 1024
+		$unit = 'KB/s'
+	EndIf
+	Return '  ·  ' & Round($value, 1) & ' ' & $unit
+EndFunc
+
+; Reset the speed sampling state (called before each download attempt).
+Func ResetDownloadSpeed()
+	$g_downloadSpeedTimer = 0
+	$g_downloadSpeedBytes = 0
+	$g_downloadSpeed = 0
+	$g_downloadLastSpeedText = ''
 EndFunc
 
 Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
@@ -110,6 +162,7 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 
 		$g_downloadLastPercent = -1
 		$g_downloadCanceled = False
+		ResetDownloadSpeed()
 		$downloadError = 0
 
 		If $useSegmented Then

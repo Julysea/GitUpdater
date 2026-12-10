@@ -30,7 +30,7 @@ GitUpdater 是一个受 [DCUpdater](../dcupdater) 启发的 Windows Releases 更
 * 进程检查使用仓库名 + `.exe`（例如 `dcupdater.exe`）
 * 匿名访问 GitHub，不需要 Token（Token 只会发送给 GitHub 主机）
 * 代理支持：默认跟随 Windows/IE 系统代理，也可在设置窗口勾选“使用自定义代理”填写地址；按地址头自动识别协议（`http://`、`https://`、`socks5://`、`socks5h://`），例如 `http://127.0.0.1:7890`、`socks5://127.0.0.1:1080`
-* 网络层使用内嵌的 libcurl（随 exe 打包，运行时释放到临时目录），无需安装 curl 或任何第三方组件；下载进度按实际字节精确显示
+* 网络层使用内嵌的 libcurl（随 exe 打包，运行时释放到临时目录），无需安装 curl 或任何第三方组件；下载进度按实际字节精确显示，并显示实时下载速度（如 `45 %  ·  3.2 MB/s`）
 * 自动解压常用压缩包（zip / 7z / rar / tar / tar.gz / tar.bz2 / tar.xz）；其他格式只下载，不处理
 * 中文/英文内置，不需要外部翻译文件
 * 设置窗口带“帮助”按钮，用默认浏览器打开帮助页；中英文帮助页编译时内嵌在 exe 内，按系统界面语言自动选择，首次使用时释放到临时目录，不额外产生文件（exe 旁放 `help_zh.html` / `help_en.html` 可覆盖内置版本）

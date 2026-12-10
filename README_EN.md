@@ -30,7 +30,7 @@ It reads the latest release from the release host, downloads the specified relea
 * Process check uses repository name + `.exe` (e.g., `dcupdater.exe`)
 * Anonymous GitHub access, no Token required (the token is only sent to GitHub hosts)
 * Proxy support: follows the Windows/IE system proxy by default, or tick "Use a custom proxy" in the settings window and enter an address. The protocol is detected from the scheme (`http://`, `https://`, `socks5://`, `socks5h://`), e.g. `http://127.0.0.1:7890` or `socks5://127.0.0.1:1080`
-* Networking uses an embedded libcurl (packed into the exe and unpacked to the temp folder at runtime), so no curl or third-party component has to be installed; download progress is exact byte-based
+* Networking uses an embedded libcurl (packed into the exe and unpacked to the temp folder at runtime), so no curl or third-party component has to be installed; download progress is exact byte-based and shows the live download speed (e.g. `45 %  ·  3.2 MB/s`)
 * Auto-extracts common archive formats (zip / 7z / rar / tar / tar.gz / tar.bz2 / tar.xz); other formats are downloaded only
 * Built-in Chinese/English support, no external translation files needed
 * Help button in the settings window opens the help page in the default browser; Chinese and English pages are embedded in the exe, the one matching the Windows UI language is chosen automatically, and it is extracted to the temp folder on first use (a `help_zh.html` / `help_en.html` next to the exe overrides the built-in page)

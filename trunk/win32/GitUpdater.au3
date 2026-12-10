@@ -112,6 +112,10 @@ Global $g_statusHintLabel = 0
 Global $g_didProcess = False
 Global $g_downloadLastPercent = -1
 Global $g_downloadCanceled = False
+Global $g_downloadSpeedTimer = 0        ; TimerInit() of the last speed sample
+Global $g_downloadSpeedBytes = 0        ; Bytes received at the last speed sample
+Global $g_downloadSpeed = 0             ; Smoothed speed in bytes/s, 0 = unknown
+Global $g_downloadLastSpeedText = ''    ; Last speed text shown in the status window
 
 ; Result of the last check. RunUpdateCheck fills these while the check window
 ; is visible; ShowCheck displays them and Main continues with the values.
