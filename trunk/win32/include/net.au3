@@ -29,6 +29,8 @@ Global $g_curlFallbackTotal = 0
 Global $g_curlReceived = 0
 Global $g_curlTotal = 0
 Global $g_curlPumpGui = False   ; pump GUI messages inside the transfer loop
+Global $g_pumpGuiHook = ''      ; optional Call($hook, $msg) while pumping
+Global $g_netAbort = False      ; set by the hook to stop the running transfer
 
 Global Const $NET_CURL_DLL = 'libcurl-x64.dll'
 Global Const $NET_CURL_TMP = 'GitUpdater_libcurl_8.23.0.dll'
@@ -285,6 +287,15 @@ EndFunc
 ; Transfer
 ; ---------------------------------------------------------------------------
 
+; Pump GUI messages while a transfer is in flight. GUIGetMsg consumes the
+; message; the optional hook sees it and may set $g_netAbort to stop the
+; transfer (used by the check window for its Close button and deadline).
+Func _NetPumpGui()
+	Local $msg = GUIGetMsg()
+
+	If $g_pumpGuiHook <> '' Then Call($g_pumpGuiHook, $msg)
+EndFunc
+
 ; GET $url and write the body to $file. $callback($received, $total) may
 ; return False to cancel. Returns True/False with SetError(code, httpStatus):
 ;   1  libcurl is missing        2  transport/TLS/proxy error
@@ -413,7 +424,11 @@ Func _NetTransfer($url, $headers, $file, $callback = '', $fallbackTotal = 0)
 		If DllStructGetData($tRunning, 1) = 0 Then ExitLoop
 		DllCall($g_curlDll, 'int', 'curl_multi_poll', 'ptr', $hMulti, 'ptr', 0, 'uint', 0, 'int', 100, 'ptr', 0)
 		; Keep the GUI responsive while waiting (settings re-check, ...).
-		If $g_curlPumpGui Then GUIGetMsg()
+		If $g_curlPumpGui Then _NetPumpGui()
+		If $g_netAbort Then
+			$canceled = True
+			ExitLoop
+		EndIf
 		If $g_curlProgressFunc <> '' Then
 			If Call($g_curlProgressFunc, $g_curlReceived, $g_curlTotal) = False Then
 				$canceled = True
@@ -668,7 +683,7 @@ Func _NetHeadRequest($url)
 		DllCall($g_curlDll, 'int', 'curl_multi_perform', 'ptr', $hMulti, 'ptr', DllStructGetPtr($tRunning))
 		If DllStructGetData($tRunning, 1) = 0 Then ExitLoop
 		DllCall($g_curlDll, 'int', 'curl_multi_poll', 'ptr', $hMulti, 'ptr', 0, 'uint', 0, 'int', 100, 'ptr', 0)
-		GUIGetMsg()
+		_NetPumpGui()
 	WEnd
 
 	; Read the per-handle result.

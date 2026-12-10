@@ -15,7 +15,10 @@ It reads the latest release from the release host, downloads the specified relea
 * Reads the first entry of the Releases list, matching the order shown on the Releases page
 * Uses download links from the release notes when a release has no attached assets
 * Compares only the latest tag string: skips if the same, updates if different; no rc/beta semantic version comparison
-* Shows "Already up to date" in the same update window when no update is needed, with a "Settings" button (saving the configuration immediately re-checks for updates) and a "Close" button
+* The window is shown before anything is checked: the configuration check and the release lookup run while it is visible, and both the progress text (checking the configuration / install folder / latest release...) and the final result are displayed in it
+* Shows "Already up to date" in the same check window when no update is needed, with a "Settings" button and a "Close" button
+* A failed check shows the reason in the same window, with a "Retry" button to check again and "Settings" to fix the configuration
+* The check stops after 10 seconds at most: a timeout is shown with its reason and a Retry button; while checking, "Close" or the window's X stops the check and exits immediately
 * The settings window has only two buttons, "Ok" and "Cancel": "Ok" saves and returns to the previous window; "Cancel" or closing the window discards changes and returns to the previous window. On first run and with `--settings`, both exit the program
 * Download progress, automatic retry on failure, release notes
 * Confirmation window shows update details; updates only proceed after clicking "Yes"
@@ -73,8 +76,8 @@ GitUpdater/
    * Any other program: its installation directory
 3. Run `GitUpdater.exe`. The first run shows the settings window.
 4. Fill in the **repository URL** and **asset file**. Example hints are displayed above the input boxes.
-5. After clicking "Ok" to save, if a new version is found, a confirmation window appears with update details. (When the settings window was opened from a prompt via "Settings", "Cancel" returns to that prompt instead of exiting.)
-6. Click "Yes" to start downloading, or "No" / close the window to exit without updating.
+5. After clicking "Ok" to save, the check window appears immediately (window first, then the checks). It shows the current step while the configuration and the release are checked, and then the result in the same window: update details (installed and available versions plus release notes) or "Already up to date" with a Close button. (When the settings window was opened from a prompt via "Settings", "Cancel" returns to the previous window instead of exiting.)
+6. Click "Yes" to start downloading, or "No" / close the window to exit without updating. If the check fails, the window shows the reason and offers "Retry" and "Settings".
 7. After updating, the window shows "Update complete". Click "Close" to exit.
 8. GitUpdater does not start the target program; you need to start it yourself.
 
@@ -271,7 +274,7 @@ Use `--force` to ignore the same tag and force re-download.
 | Argument | Description |
 | --- | --- |
 | `--settings` | Open the settings window; "Ok" saves and exits, "Cancel" exits without saving |
-| `--force` | Skip the confirmation window and same-tag checks, update directly |
+| `--force` | Skip waiting for confirmation and the same-tag check, update directly (the check window still shows the progress) |
 
 For example:
 
@@ -283,39 +286,41 @@ GitUpdater.exe --force
 ## Workflow
 
 1. Read `gitupdater.ini`.
-2. If the repository or asset file is empty (first run), show the settings window: "Ok" saves and continues, "Cancel" or closing exits.
-3. Install directory is fixed to the folder containing `GitUpdater.exe`; check write permission.
-4. Derive process name from the repository name (e.g., `dcupdater` → `dcupdater.exe`), check if the target application is running.
-   * If the target application is running → prompt user to close it, exit.
-   * If the target file is read-only → prompt user, exit.
-5. Detect the release host from the URL and call the matching API:
+2. If the repository or asset file is empty (first run), show the settings window: "Ok" saves and continues, "Cancel" or closing exits. With `--settings`, "Ok" saves and exits without checking.
+3. Show the check window first, then run the checks inside it (the status line shows the current step):
+   * Validate the configuration: repository URL is valid, asset file name is not empty
+   * Install directory is fixed to the folder containing `GitUpdater.exe`; check write permission
+   * Derive process name from the repository name (e.g., `dcupdater` → `dcupdater.exe`), check if the target application is running and whether the target file is read-only
+   * Any failure is shown in the same window with a "Retry" button to check again and "Settings" to fix the configuration
+   * The check lasts at most 10 seconds; a timeout is shown with its reason. While checking, "Close" or the window's X stops the check and exits immediately
+4. Detect the release host from the URL and call the matching API:
    * GitHub: `GET https://api.github.com/repos/{owner}/{repo}/releases?per_page=1`
    * Gitea/Forgejo: `GET {site}/api/v1/repos/{owner}/{repo}/releases?limit=1`
    * GitLab: `GET {site}/api/v4/projects/{group%2Frepo}/releases?per_page=1`
    * Take the first entry of the Releases list
-6. Read `tag_name`, the release notes (`body`, or `description` on GitLab), and `assets`; when there are no attachments, use the links from the release notes instead.
-7. Replace `[$ver]` / `[$tag]`, match assets by full file name.
-8. Compare the latest tag with `LastUpdatedVersion` (and verify `LastUpdatedRepo` still matches the configured repository):
-   * Same and no `--force` → the update window shows "Already up to date" (the same window as for an update; the buttons become "Settings" and "Close"):
-       * "Settings" → open the settings window: "Ok" saves and restarts the check; "Cancel" returns to that window without a new request
+5. Read `tag_name`, the release notes (`body`, or `description` on GitLab), and `assets`; when there are no attachments, use the links from the release notes instead.
+6. Replace `[$ver]` / `[$tag]`, match assets by full file name.
+7. Compare the latest tag with `LastUpdatedVersion` (and verify `LastUpdatedRepo` still matches the configured repository):
+   * Same and no `--force` → the check window shows "Already up to date" (the same window as for an update; the buttons become "Settings" and "Close"):
+       * "Settings" → open the settings window: "Ok" saves and shows the check window again with a new check; "Cancel" exits
        * "Close" → exit
    * Same and with `--force` → continue updating
    * Different → continue
-9. If an update is needed, show the confirmation window:
+8. If an update is needed, show the confirmation in the same check window:
    * Display repository, current version, available version, and release notes
-   * Only proceed after clicking "Yes"
+   * Only proceed after clicking "Yes" (with `--force` it continues automatically)
    * Clicking "No" or closing the window exits without downloading
-   * "Settings" → open the settings window: "Ok" saves and re-checks; "Cancel" returns to the confirmation window
-10. Show download progress and download the asset; retry on failure according to `DownloadRetries`.
-11. If "Update automatically after the download finishes" is ticked (default), continue below; otherwise the window shows a hint and an Update button: click Update to install, click Close or close the window to keep the file and exit.
-12. Process the downloaded file based on extension:
+   * "Settings" → open the settings window: "Ok" saves and shows the check window again with a new check; "Cancel" exits
+9. Show download progress and download the asset; retry on failure according to `DownloadRetries`.
+10. If "Update automatically after the download finishes" is ticked (default), continue below; otherwise the window shows a hint and an Update button: click Update to install, click Close or close the window to keep the file and exit.
+11. Process the downloaded file based on extension:
     * zip / 7z / rar / tar / tar.gz / tar.bz2 / tar.xz → auto-extract
     * Other formats → download only
-13. Extract the specified path from the archive based on `BinPath` configuration (empty means extract all contents).
-14. Remove old version directories (directories with a different version number).
-15. Write `LastUpdatedVersion`, clean up downloaded files according to rules.
-16. Show "Update complete" or "Download complete", wait for user to click "Close" before exiting.
-17. **Does not start the updated application.**
+12. Extract the specified path from the archive based on `BinPath` configuration (empty means extract all contents).
+13. Remove old version directories (directories with a different version number).
+14. Write `LastUpdatedVersion`, clean up downloaded files according to rules.
+15. Show "Update complete" or "Download complete", wait for user to click "Close" before exiting.
+16. **Does not start the updated application.**
 
 ## Notes
 

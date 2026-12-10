@@ -69,6 +69,11 @@
 Global $g_workingDir = @ScriptDir & '\'
 Global $g_iniFile = $g_workingDir & 'gitupdater.ini'
 
+; Window geometry shared by every window (settings, check, asset prompts,
+; download status), so the workflow never jumps in size.
+Global Const $g_winW = 520
+Global Const $g_winH = 520
+
 ; Settings (defaults are used on the first run and then written to the ini)
 Global $g_softwareUrl = ''
 Global $g_assetFile = ''
@@ -105,9 +110,22 @@ Global $g_statusOpenFolderButton = 0
 Global $g_statusUpdateButton = 0
 Global $g_statusHintLabel = 0
 Global $g_didProcess = False
-Global $g_updateApproved = False
 Global $g_downloadLastPercent = -1
 Global $g_downloadCanceled = False
+
+; Result of the last check. RunUpdateCheck fills these while the check window
+; is visible; ShowCheck displays them and Main continues with the values.
+Global $g_checkJson = ''
+Global $g_checkTag = ''
+Global $g_checkReleaseUrl = ''
+Global $g_checkReleaseBody = ''
+Global $g_checkEffectiveVersion = ''
+Global $g_checkVersionLabel = ''
+Global $g_checkReleaseId = ''
+Global $g_checkPublishedAt = ''
+Global $g_checkPatternIndex = -1
+Global $g_checkCurrent = ''
+Global $g_checkDetails = ''
 
 ; Translations
 Global $g_tOKButton = '&Ok'
@@ -149,19 +167,14 @@ EndFunc
 Func Main()
 	Local $firstRun = Not FileExists($g_iniFile)
 	Local $settingsOnly = StringInStr($CmdLineRaw, '--settings') > 0
-	Local $targetExe = ''
 	Local $json = ''
 	Local $tag = ''
-	Local $releaseName = ''
 	Local $releaseUrl = ''
 	Local $releaseBody = ''
 	Local $effectiveVersion = ''
 	Local $versionLabel = ''
 	Local $releaseId = ''
 	Local $publishedAt = ''
-	Local $lastVersion = ''
-	Local $lastRepo = ''
-	Local $currentText = ''
 	Local $assets = 0
 	Local $assetIndex = -1
 	Local $assetName = ''
@@ -170,10 +183,9 @@ Func Main()
 	Local $assetFile = ''
 	Local $resolvedAsset = ''
 	Local $assetChoice = ''
-	Local $noUpdateChoice = ''
-	Local $patternVersion = ''
 	Local $patternAssetIndex = -1
 	Local $willProcess = False
+	Local $checkResult = ''
 
 	LogW('******** GitUpdater starting ********')
 
@@ -182,6 +194,8 @@ Func Main()
 	If Not $firstRun Then LoadSettings()
 	SetLanguage()
 
+	; Without a usable configuration there is nothing to check, so the
+	; settings window still comes first on the first run and with --settings.
 	If $firstRun Or $settingsOnly Or $g_softwareUrl = '' Or $g_assetFile = '' Then
 		If ShowSettings() <> 'ok' Then
 			LogW('Settings canceled')
@@ -193,172 +207,37 @@ Func Main()
 		EndIf
 	EndIf
 
-	$g_processName = GetProcessName($g_softwareUrl)
-	$g_installPath = ResolveDir($g_installDir)
-	If Not FolderExists($g_installPath) Then
-		If DirCreate($g_installPath) Then
-			LogW('Created install folder: ' & $g_installPath)
-		Else
-			FatalError(T('Could not create install folder:', '无法创建安装目录：') & @CRLF & $g_installPath)
-			CancelExit()
+	; Show the window first; the configuration check and the release lookup
+	; run while it is visible and their result is displayed in it. This
+	; replaces the old order (check everything, then open a window), which
+	; left the user without any window during the network request.
+	$checkResult = ShowCheck('RunUpdateCheck')
+	If $checkResult = 'settings' Then
+		LogW('Redefining configuration from the update window')
+		If RedefineSettings() = 'ok' Then
+			; Restart with the saved values; the new check window displays the
+			; result for the new configuration.
+			Main()
 		EndIf
-	EndIf
-
-	If Not IsDirWritable($g_installPath) Then
-		FatalError(T('The install folder is not writable:', '安装目录不可写：') & @CRLF & $g_installPath & @CRLF & @CRLF & T('Move GitUpdater to a writable folder or run it as administrator.', '请把 GitUpdater 放到可写目录，或以管理员身份运行。'))
-		CancelExit()
-	EndIf
-
-	; Do not update while the application is running.
-	If $g_processName <> '' Then
-		$targetExe = $g_installPath & $g_processName
-		If IsTargetRunning($targetExe) Then
-			LogW('Application is running: ' & $targetExe)
-			MsgBox($MB_ICONINFORMATION, 'GitUpdater', $targetExe & T(' is running.', ' 正在运行。') & @CRLF & @CRLF & T('Please close it and run GitUpdater again.', '请关闭它后重新运行 GitUpdater。'))
-			CancelExit()
-		EndIf
-
-		If FileExists($targetExe) And StringInStr(FileGetAttrib($targetExe), 'R') Then
-			LogW('Target file is read-only: ' & $targetExe)
-			MsgBox($MB_ICONINFORMATION, 'GitUpdater', T('The target file is read-only:', '目标文件是只读的：') & @CRLF & $targetExe & @CRLF & @CRLF & T('Close the application and try again.', '请关闭程序后重试。'))
-			CancelExit()
-		EndIf
-	EndIf
-
-	; Read the release. On failure show the error, let the user fix the
-	; configuration and retry; only Cancel/close exits. Exiting silently after
-	; the settings window would leave the user without any feedback.
-	Local $errCode = 0
-	Local $httpStatus = 0
-	Local $errorMsg = ''
-	While True
-		If $g_settingsJson <> '' Then
-			; The settings dialog already checked successfully with the current
-			; configuration; reuse its result instead of repeating the network
-			; request, so the next window appears without a blank gap.
-			$json = $g_settingsJson
-			$g_settingsJson = ''
-			ExitLoop
-		EndIf
-		$json = FetchRelease()
-		If Not @error Then ExitLoop
-
-		$errCode = @error
-		$httpStatus = @extended
-		$errorMsg = T('Could not read release information:', '无法获取 Release 信息：') & @CRLF & $g_softwareUrl
-		If $httpStatus > 0 Then
-			$errorMsg &= @CRLF & @CRLF & T('HTTP Status: ', 'HTTP 状态：') & $httpStatus
-		ElseIf $g_netLastError <> '' Then
-			$errorMsg &= @CRLF & @CRLF & T('Reason: ', '原因：') & $g_netLastError
-		EndIf
-
-		MsgBox($MB_ICONERROR, 'GitUpdater', $errorMsg)
-
-		If ShowSettings() <> 'ok' Then
-			LogW('Settings canceled after error')
-			CancelExit()
-		EndIf
-		LogW('Settings changed after error, retrying: ' & $g_softwareUrl)
-	WEnd
-
-	$tag = JsonGetString($json, 'tag_name')
-	$releaseName = JsonGetString($json, 'name')
-	$releaseUrl = JsonGetString($json, 'html_url')
-	$releaseBody = ReleaseBody($json)
-	If $tag = '' Then $tag = $releaseName
-	If $tag = '' Then
-		NetworkError(T('The release does not contain a version tag:', '该 Release 中没有版本标签：') & @CRLF & $g_softwareUrl)
 		okExit()
 	EndIf
+	If $checkResult <> 'yes' Then
+		LogW('Update declined, already up to date, or check failed')
+		okExit()
+	EndIf
+	LogW('Update confirmed by user')
 
-	; Parse the assets early: the effective version below is derived from the
-	; asset names, and the list is needed for the update check anyway.
+	; Everything below uses the values the check window displayed.
+	$json = $g_checkJson
+	$tag = $g_checkTag
+	$releaseUrl = $g_checkReleaseUrl
+	$releaseBody = $g_checkReleaseBody
+	$effectiveVersion = $g_checkEffectiveVersion
+	$versionLabel = $g_checkVersionLabel
+	$releaseId = $g_checkReleaseId
+	$publishedAt = $g_checkPublishedAt
+	$patternAssetIndex = $g_checkPatternIndex
 	$assets = ParseReleaseAssets($json)
-	If UBound($assets) = 0 Then
-		FatalError(T('The release does not contain any downloadable assets:', '该 Release 没有可下载的资源：') & @CRLF & $g_softwareUrl)
-		okExit()
-	EndIf
-
-	; Effective version: what the user sees and what "already up to date"
-	; compares. Nightly-style releases reuse one moving tag ("nightly") while
-	; the real version lives in the asset file name, so the version captured
-	; from the configured pattern wins when available. The matched asset index
-	; is reused below so the pattern match becomes the download target.
-	$patternAssetIndex = FindAssetByPattern($g_assetFile, $assets, $patternVersion)
-	$effectiveVersion = $patternVersion
-	If $effectiveVersion = '' Then $effectiveVersion = $tag
-	; Display label: append the captured version only when it carries real
-	; information beyond the tag (a plain "v1.5" tag capturing "1.5" must not
-	; become the redundant "v1.5 (1.5)").
-	$versionLabel = $tag
-	If $effectiveVersion <> $tag And $effectiveVersion <> StringRegExpReplace($tag, '^[vV]', '') Then
-		$versionLabel = $tag & ' (' & $effectiveVersion & ')'
-	EndIf
-
-	; Fallback change detection for moving tags: even when no version can be
-	; extracted, a new release id or publish time means the release changed.
-	$releaseId = JsonGetString($json, 'id')
-	$publishedAt = JsonGetString($json, 'published_at')
-
-	$lastVersion = IniRead($g_iniFile, 'General', 'LastUpdatedVersion', '')
-	$lastRepo = IniRead($g_iniFile, 'General', 'LastUpdatedRepo', '')
-	If $lastRepo <> '' And $lastRepo <> GetSoftwareName($g_softwareUrl) Then $lastVersion = ''
-
-	If $lastVersion <> '' And Not $g_force And $lastVersion = $versionLabel Then
-		; Same version string. When the version carries no information beyond
-		; the tag (moving tag, nothing captured from the file names), also
-		; require the same release: a republished tag means a new build.
-		; Records written before this feature have no release id, and those
-		; keep the old tag-only behaviour.
-		Local $iniId = IniRead($g_iniFile, 'General', 'LastReleaseId', '')
-		Local $iniPub = IniRead($g_iniFile, 'General', 'LastReleasePublishedAt', '')
-		Local $sameRelease = True
-		If $iniId <> '' Or $iniPub <> '' Then
-			$sameRelease = ($iniId = $releaseId) And ($iniPub = $publishedAt)
-		EndIf
-		If ($versionLabel <> $tag) Or $sameRelease Then
-			LogW('Already up to date: ' & $versionLabel)
-			$noUpdateChoice = ShowRelease($g_softwareUrl, '', $versionLabel, $releaseBody, True)
-			While $noUpdateChoice = 'settings'
-				If RedefineSettings() = 'ok' Then
-					Main()
-					okExit()
-				EndIf
-				$noUpdateChoice = ShowRelease($g_softwareUrl, '', $versionLabel, $releaseBody, True)
-			WEnd
-			okExit()
-		EndIf
-		LogW('Moving tag republished: ' & $tag & ' (id ' & $releaseId & ', published ' & $publishedAt & ')')
-	EndIf
-
-	If Not $g_force And Not $g_updateApproved Then
-		$currentText = $lastVersion
-		If $currentText = '' Then
-			If $g_processName <> '' And FileExists($g_installPath & $g_processName) Then
-				$currentText = T('(installed, version unknown)', '(已安装，版本未知)')
-			Else
-				$currentText = T('(not installed)', '(未安装)')
-			EndIf
-		EndIf
-		Local $confirmResult = ShowRelease($g_softwareUrl, $currentText, $versionLabel, $releaseBody)
-		While $confirmResult = 'settings'
-			LogW('Redefining configuration from update prompt')
-			If RedefineSettings() = 'ok' Then
-				Main()
-				okExit()
-			EndIf
-			$confirmResult = ShowRelease($g_softwareUrl, $currentText, $versionLabel, $releaseBody)
-		WEnd
-		If $confirmResult = 'yes' Then
-			; Continue this run instead of restarting: a restart would show
-			; the same confirmation prompt again in an endless loop.
-			LogW('Update confirmed by user')
-			$g_updateApproved = True
-		Else
-			LogW('Update declined by user')
-			okExit()
-		EndIf
-	EndIf
 
 	$resolvedAsset = ResolveAssetName($g_assetFile, $tag)
 	If $patternAssetIndex >= 0 Then
@@ -485,4 +364,189 @@ Func Main()
 	WaitForStatusClose()
 	GUIDelete($g_statusForm)
 	okExit()
+EndFunc
+
+; Run the configuration check and the release lookup. Called by ShowCheck
+; after the window has been shown, so every step is visible while the
+; (possibly slow) network request runs.
+; Returns 'ok' (update available), 'uptodate' or 'error'. The result is stored
+; in the $g_check* globals for the window and for Main().
+Func RunUpdateCheck()
+	Local $info = 0
+	Local $json = ''
+	Local $errCode = 0
+	Local $httpStatus = 0
+	Local $tag = ''
+	Local $releaseUrl = ''
+	Local $releaseBody = ''
+	Local $effectiveVersion = ''
+	Local $versionLabel = ''
+	Local $releaseId = ''
+	Local $publishedAt = ''
+	Local $lastVersion = ''
+	Local $lastRepo = ''
+	Local $currentText = ''
+	Local $assets = 0
+	Local $patternVersion = ''
+	Local $patternIndex = -1
+	Local $targetExe = ''
+	Local $iniId = ''
+	Local $iniPub = ''
+	Local $sameRelease = True
+
+	$g_checkJson = ''
+	$g_checkTag = ''
+	$g_checkReleaseUrl = ''
+	$g_checkReleaseBody = ''
+	$g_checkEffectiveVersion = ''
+	$g_checkVersionLabel = ''
+	$g_checkReleaseId = ''
+	$g_checkPublishedAt = ''
+	$g_checkPatternIndex = -1
+	$g_checkCurrent = ''
+	$g_checkDetails = ''
+
+	$g_processName = GetProcessName($g_softwareUrl)
+	$g_installPath = ResolveDir($g_installDir)
+
+	; Configuration: the values may have been edited by hand in the ini.
+	SetCheckStatus(T('Checking the configuration...', '正在检查配置...'))
+	$info = ParseRepoUrl($g_softwareUrl)
+	If UBound($info) = 0 Then
+		Return _CheckFailed(T('The repository URL is not valid:', '仓库地址无效：') & @CRLF & $g_softwareUrl & @CRLF & @CRLF & T('Example: https://github.com/owner/repo', '示例：https://github.com/owner/repo'))
+	EndIf
+	If StringStripWS($g_assetFile, 3) = '' Then
+		Return _CheckFailed(T('The asset file name is empty. Open the settings and fill it in.', '资源文件名为空，请在设置中填写。'))
+	EndIf
+
+	SetCheckStatus(T('Checking the install folder...', '正在检查安装目录...'))
+	If Not FolderExists($g_installPath) Then
+		If DirCreate($g_installPath) Then
+			LogW('Created install folder: ' & $g_installPath)
+		Else
+			Return _CheckFailed(T('Could not create install folder:', '无法创建安装目录：') & @CRLF & $g_installPath)
+		EndIf
+	EndIf
+	If Not IsDirWritable($g_installPath) Then
+		Return _CheckFailed(T('The install folder is not writable:', '安装目录不可写：') & @CRLF & $g_installPath & @CRLF & @CRLF & T('Move GitUpdater to a writable folder or run it as administrator.', '请把 GitUpdater 放到可写目录，或以管理员身份运行。'))
+	EndIf
+
+	; Do not update while the application is running.
+	If $g_processName <> '' Then
+		SetCheckStatus(T('Checking whether the application is running...', '正在检查程序是否运行...'))
+		$targetExe = $g_installPath & $g_processName
+		If IsTargetRunning($targetExe) Then
+			LogW('Application is running: ' & $targetExe)
+			Return _CheckFailed($targetExe & T(' is running.', ' 正在运行。') & @CRLF & @CRLF & T('Please close it and try again.', '请关闭它后重试。'))
+		EndIf
+
+		If FileExists($targetExe) And StringInStr(FileGetAttrib($targetExe), 'R') Then
+			LogW('Target file is read-only: ' & $targetExe)
+			Return _CheckFailed(T('The target file is read-only:', '目标文件是只读的：') & @CRLF & $targetExe & @CRLF & @CRLF & T('Close the application and try again.', '请关闭程序后重试。'))
+		EndIf
+	EndIf
+
+	SetCheckStatus(T('Reading the latest release...', '正在获取最新版本...'))
+	$json = FetchRelease()
+	If @error Then
+		$errCode = @error
+		$httpStatus = @extended
+		Local $errorMsg = T('Could not read release information:', '无法获取 Release 信息：') & @CRLF & $g_softwareUrl
+		If $httpStatus > 0 Then
+			$errorMsg &= @CRLF & @CRLF & T('HTTP Status: ', 'HTTP 状态：') & $httpStatus
+		ElseIf $g_netLastError <> '' Then
+			$errorMsg &= @CRLF & @CRLF & T('Reason: ', '原因：') & $g_netLastError
+		EndIf
+		Return _CheckFailed($errorMsg)
+	EndIf
+
+	$tag = JsonGetString($json, 'tag_name')
+	$releaseUrl = JsonGetString($json, 'html_url')
+	$releaseBody = ReleaseBody($json)
+	If $tag = '' Then $tag = JsonGetString($json, 'name')
+	If $tag = '' Then
+		Return _CheckFailed(T('The release does not contain a version tag:', '该 Release 中没有版本标签：') & @CRLF & $g_softwareUrl)
+	EndIf
+
+	; Parse the assets: the effective version below is derived from the asset
+	; names, and the list is needed for the update check anyway.
+	$assets = ParseReleaseAssets($json)
+	If UBound($assets) = 0 Then
+		Return _CheckFailed(T('The release does not contain any downloadable assets:', '该 Release 没有可下载的资源：') & @CRLF & $g_softwareUrl)
+	EndIf
+
+	; Effective version: what the user sees and what "already up to date"
+	; compares. Nightly-style releases reuse one moving tag ("nightly") while
+	; the real version lives in the asset file name, so the version captured
+	; from the configured pattern wins when available. The matched asset index
+	; is reused below so the pattern match becomes the download target.
+	SetCheckStatus(T('Comparing versions...', '正在比较版本...'))
+	$patternIndex = FindAssetByPattern($g_assetFile, $assets, $patternVersion)
+	$effectiveVersion = $patternVersion
+	If $effectiveVersion = '' Then $effectiveVersion = $tag
+	; Display label: append the captured version only when it carries real
+	; information beyond the tag (a plain "v1.5" tag capturing "1.5" must not
+	; become the redundant "v1.5 (1.5)").
+	$versionLabel = $tag
+	If $effectiveVersion <> $tag And $effectiveVersion <> StringRegExpReplace($tag, '^[vV]', '') Then
+		$versionLabel = $tag & ' (' & $effectiveVersion & ')'
+	EndIf
+
+	; Fallback change detection for moving tags: even when no version can be
+	; extracted, a new release id or publish time means the release changed.
+	$releaseId = JsonGetString($json, 'id')
+	$publishedAt = JsonGetString($json, 'published_at')
+
+	$g_checkJson = $json
+	$g_checkTag = $tag
+	$g_checkReleaseUrl = $releaseUrl
+	$g_checkReleaseBody = $releaseBody
+	$g_checkEffectiveVersion = $effectiveVersion
+	$g_checkVersionLabel = $versionLabel
+	$g_checkReleaseId = $releaseId
+	$g_checkPublishedAt = $publishedAt
+	$g_checkPatternIndex = $patternIndex
+
+	$lastVersion = IniRead($g_iniFile, 'General', 'LastUpdatedVersion', '')
+	$lastRepo = IniRead($g_iniFile, 'General', 'LastUpdatedRepo', '')
+	If $lastRepo <> '' And $lastRepo <> GetSoftwareName($g_softwareUrl) Then $lastVersion = ''
+
+	If $lastVersion <> '' And Not $g_force And $lastVersion = $versionLabel Then
+		; Same version string. When the version carries no information beyond
+		; the tag (moving tag, nothing captured from the file names), also
+		; require the same release: a republished tag means a new build.
+		; Records written before this feature have no release id, and those
+		; keep the old tag-only behaviour.
+		$iniId = IniRead($g_iniFile, 'General', 'LastReleaseId', '')
+		$iniPub = IniRead($g_iniFile, 'General', 'LastReleasePublishedAt', '')
+		If $iniId <> '' Or $iniPub <> '' Then
+			$sameRelease = ($iniId = $releaseId) And ($iniPub = $publishedAt)
+		EndIf
+		If ($versionLabel <> $tag) Or $sameRelease Then
+			LogW('Already up to date: ' & $versionLabel)
+			Return 'uptodate'
+		EndIf
+		LogW('Moving tag republished: ' & $tag & ' (id ' & $releaseId & ', published ' & $publishedAt & ')')
+	EndIf
+
+	$currentText = $lastVersion
+	If $currentText = '' Then
+		If $g_processName <> '' And FileExists($g_installPath & $g_processName) Then
+			$currentText = T('(installed, version unknown)', '(已安装，版本未知)')
+		Else
+			$currentText = T('(not installed)', '(未安装)')
+		EndIf
+	EndIf
+	$g_checkCurrent = $currentText
+
+	LogW('Remote tag: ' & $tag)
+	If $effectiveVersion <> $tag Then LogW('Effective version: ' & $effectiveVersion)
+	Return 'ok'
+EndFunc
+
+; Store an error for the check window and switch it to its error state.
+Func _CheckFailed($msg)
+	LogW('[ERROR] ' & $msg)
+	$g_checkDetails = $msg
+	Return 'error'
 EndFunc

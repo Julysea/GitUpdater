@@ -43,7 +43,7 @@
   <li>Put <code>GitUpdater.exe</code> into the folder of the application you want to update.</li>
   <li>Run <code>GitUpdater.exe</code>. The settings window appears on first run.</li>
   <li>Enter the <b>repository URL</b> and the <b>asset file</b>, then click OK.</li>
-  <li>When a new version is found, a confirmation window appears. Click Yes to download and extract, No or close the window to skip the update.</li>
+  <li>After clicking OK the check window appears immediately (window first, then the checks) and shows the current step, e.g. “Checking the configuration…”. The result is displayed in the same window: when a new version is found, click Yes to download and extract, No or close the window to skip the update; when up to date, the window shows a hint and a Close button; when the check fails, the reason is shown with Retry and Settings.</li>
   <li>After the update finishes, the window shows “Update complete”. Click Close to exit, or “Open folder” to view the software directory in Explorer.</li>
 </ol>
 <div class="note">GitUpdater only updates files; it <b>never launches</b> the updated application. Close the application before updating, otherwise files may be locked and the update fails.</div>
@@ -76,7 +76,7 @@
   <li>The closest asset with the same extension is suggested and a window shows it together with the similarity. By default the closest file is downloaded; tick “Download the file I select in the list” to download the file you select in the list instead;</li>
   <li>If nothing is close enough, all available assets are listed and you can pick one to download.</li>
 </ul>
-<p>The update window is shared by “a new version is available” and “already up to date”: for an update it shows Yes/No, when up to date it shows Close. In both cases “Settings” opens the settings window; OK saves and re-checks immediately, Cancel returns to the same window.</p>
+<p>The check window is shown first and the configuration and release checks run inside it; the status line shows the current step (“Checking the configuration…”, and so on), and the check lasts at most 10 seconds (a timeout is shown with its reason). While checking, “Close” or the window's X stops the check and exits immediately. The same window covers “a new version is available”, “already up to date” and “check failed”: for an update it shows Yes/No, when up to date it shows Close, and on failure it shows the reason with a Retry button. In all three states “Settings” opens the settings window; OK saves and shows the check window again with a new check, Cancel exits.</p>
 
 <h2 id="binpath">4. Extract path in archive (BinPath)</h2>
 <p>Enter a subfolder <b>relative to the archive root</b>, e.g. <code>HydraPortable/App/Hydra</code>, to extract only that folder's contents.</p>
@@ -108,7 +108,7 @@
 <table>
   <tr><th>Argument</th><th>Description</th></tr>
   <tr><td><code>--settings</code></td><td>Open the settings window; OK saves and exits, Cancel exits without saving</td></tr>
-  <tr><td><code>--force</code></td><td>Skip the confirmation window and the version check, update immediately</td></tr>
+  <tr><td><code>--force</code></td><td>Skip waiting for confirmation and the version check, update immediately (the check window still shows the progress)</td></tr>
 </table>
 <pre>GitUpdater.exe --settings
 GitUpdater.exe --force</pre>
