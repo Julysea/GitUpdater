@@ -147,17 +147,23 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 	EndIf
 
 	$maxAttempts = $g_downloadRetries + 1
+	; Resume state: after a failed segmented attempt the partial file is kept
+	; and the next attempt continues each segment from where it stopped.
+	Local $segResume = False
 	For $attempt = 1 To $maxAttempts
 		If $attempt > 1 Then
 			LogW('Retrying download (' & $attempt & '/' & $maxAttempts & ')')
 			GUICtrlSetData($g_statusDescription, $g_tStatusDownloadLabel & StringFormat(T(' (retry %d): ', '（重试 %d）：'), $attempt - 1))
-			GUICtrlSetData($g_statusCompleteValue, '0 %')
+			If Not $segResume Then GUICtrlSetData($g_statusCompleteValue, '0 %')
 			Sleep(2000)
 		EndIf
 
-		If FileExists($g_downloadFile) Then
-			FileSetAttrib($g_downloadFile, '-R')
-			FileDelete($g_downloadFile)
+		; Only delete the partial file when not resuming from it.
+		If Not $segResume Then
+			If FileExists($g_downloadFile) Then
+				FileSetAttrib($g_downloadFile, '-R')
+				FileDelete($g_downloadFile)
+			EndIf
 		EndIf
 
 		$g_downloadLastPercent = -1
@@ -166,7 +172,7 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 		$downloadError = 0
 
 		If $useSegmented Then
-			$success = NetDownloadSegmented($assetUrl, $g_downloadFile, $remoteSize, $g_downloadSegments, 'DownloadProgress')
+			$success = NetDownloadSegmented($assetUrl, $g_downloadFile, $remoteSize, $g_downloadSegments, 'DownloadProgress', $segResume)
 		Else
 			$success = NetDownload($assetUrl, $g_downloadFile, 'DownloadProgress', $remoteSize)
 		EndIf
@@ -196,6 +202,15 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 		$success = False
 		If $downloadError = 0 Then $downloadError = -2
 		LogW('[ERROR] Download attempt ' & $attempt & ' failed, error=' & $downloadError)
+
+		; Decide whether the next attempt can resume from the partial file.
+		; The segmented downloader keeps per-segment progress in
+		; $g_netSegProgress; the file must still exist at the full size.
+		$segResume = False
+		If $useSegmented And $remoteSize > 0 And FileExists($g_downloadFile) And FileGetSize($g_downloadFile) = $remoteSize And IsArray($g_netSegProgress) Then
+			$segResume = True
+			LogW('Next attempt will resume from the partial file')
+		EndIf
 	Next
 
 	If Not $success Then

@@ -70,12 +70,13 @@ Global Const $CURLE_ABORTED_BY_CALLBACK = 42
 
 ; Segmented (parallel range) download state.
 Global $g_segFileHandle = 0
-Global $g_segCount = 0
 Global $g_segCallback = ''
 Global $g_segTotal = 0
 Global $g_segReceived = 0    ; array: bytes received per segment
 Global $g_segContexts = 0    ; array: DllStruct pointers kept alive for callbacks
 Global $g_segWriteCb = 0     ; registered write callback for segments
+Global $g_netSegProgress = 0 ; array: bytes received per segment after the last
+                             ; attempt (kept for resume; 0 = no resume data)
 Global $g_curlHeaderCb = 0   ; registered header capture callback
 Global $g_curlHeaderBuf = 0  ; DllStruct buffer for captured headers
 Global $g_curlHeaderLen = 0  ; current length of captured headers
@@ -760,17 +761,22 @@ EndFunc
 
 ; Download $url to $file in $segments parallel ranges. $totalSize is the
 ; known file size. $callback($received, $total) may return False to cancel.
+; With $resume = True the file already exists at $totalSize bytes (preallocated
+; by an earlier attempt) and each segment continues from where it stopped.
+; On failure the per-segment progress is kept in $g_netSegProgress so the
+; caller can retry with $resume = True.
 ; Returns True/False with SetError(code, httpStatus):
 ;   1  libcurl is missing        2  transport/TLS/proxy error
 ;   7  cannot create the file    9  canceled by the callback
 ;   10 HTTP status is not 2xx
-Func NetDownloadSegmented($url, $file, $totalSize, $segments, $callback)
+Func NetDownloadSegmented($url, $file, $totalSize, $segments, $callback, $resume = False)
 	Local $hMulti = 0
 	Local $hCurl = 0
 	Local $tErr = DllStructCreate('char[512]')
 	Local $a = 0
 	Local $rc = 0
 	Local $i = 0
+	Local $tStart = TimerInit()
 	Local $segSize = 0
 	Local $segStart = 0
 	Local $segEnd = 0
@@ -793,7 +799,6 @@ Func NetDownloadSegmented($url, $file, $totalSize, $segments, $callback)
 	; Reset segmented state. ($g_segReceived / $g_segContexts are declared
 	; as arrays further below; ReDim cannot convert a scalar into an array.)
 	$g_segFileHandle = 0
-	$g_segCount = 0
 	$g_segCallback = ''
 	$g_segTotal = 0
 
@@ -801,19 +806,8 @@ Func NetDownloadSegmented($url, $file, $totalSize, $segments, $callback)
 
 	If _NetCurlInit() = -1 Then Return SetError(1, 0, False)
 
-	LogW('Segmented download: ' & $segments & ' segments, ' & $totalSize & ' bytes total')
-	Local $tStart = TimerInit()
-
-	; Preallocate the file.
-	$g_segFileHandle = _NetPreallocateFile($file, $totalSize)
-	If @error Or $g_segFileHandle = 0 Then
-		$g_segFileHandle = 0
-		Return SetError(7, 0, False)
-	EndIf
-
 	; Compute segment ranges.
 	$segSize = Int($totalSize / $segments)
-	$g_segCount = $segments
 	$g_segTotal = $totalSize
 	$g_segCallback = $callback
 
@@ -824,6 +818,43 @@ Func NetDownloadSegmented($url, $file, $totalSize, $segments, $callback)
 	For $i = 0 To $segments - 1
 		$g_segReceived[$i] = 0
 	Next
+
+	If $resume Then
+		; Resume: the file already exists at $totalSize bytes (preallocated by
+		; an earlier attempt) and $g_netSegProgress holds how much of each
+		; segment was received before the failure. Validate both.
+		If Not FileExists($file) Or FileGetSize($file) <> $totalSize Then
+			LogW('[WARN] Resume requested but the partial file is missing or has the wrong size; starting over')
+			$resume = False
+		ElseIf Not IsArray($g_netSegProgress) Or UBound($g_netSegProgress) <> $segments Then
+			LogW('[WARN] Resume requested but no valid progress data; starting over')
+			$resume = False
+		Else
+			Local $have = 0
+			For $i = 0 To $segments - 1
+				$g_segReceived[$i] = $g_netSegProgress[$i]
+				$have += $g_segReceived[$i]
+			Next
+			LogW('Resuming segmented download: ' & $have & ' of ' & $totalSize & ' bytes already received')
+		EndIf
+	EndIf
+
+	If Not $resume Then
+		LogW('Segmented download: ' & $segments & ' segments, ' & $totalSize & ' bytes total')
+		; Preallocate the file.
+		$g_segFileHandle = _NetPreallocateFile($file, $totalSize)
+		If @error Or $g_segFileHandle = 0 Then
+			$g_segFileHandle = 0
+			Return SetError(7, 0, False)
+		EndIf
+	Else
+		LogW('Segmented download: ' & $segments & ' segments, ' & $totalSize & ' bytes total (resume)')
+		; Open the existing file for the preallocation handle slot (closed in
+		; cleanup like the preallocated handle).
+		$a = DllCall('kernel32.dll', 'ptr', 'CreateFileW', 'wstr', $file, 'dword', 0x40000000, 'dword', 3, 'ptr', 0, 'dword', 3, 'dword', 0x80, 'ptr', 0)
+		If @error Or Not IsArray($a) Or $a[0] = 0 Or $a[0] = -1 Then Return SetError(7, 0, False)
+		$g_segFileHandle = $a[0]
+	EndIf
 
 	; Register the write callback.
 	$writeCb = _NetCurlSegmentCallbacks()
@@ -864,7 +895,18 @@ Func NetDownloadSegmented($url, $file, $totalSize, $segments, $callback)
 		Else
 			$segEnd = ($i + 1) * $segSize - 1
 		EndIf
-		$rangeStr = $segStart & '-' & $segEnd
+
+		; On resume, continue this segment from where it stopped. A segment
+		; that is already complete is skipped (no handle created).
+		Local $resumeStart = $segStart
+		If $resume Then
+			$resumeStart = $segStart + $g_segReceived[$i]
+			If $resumeStart > $segEnd Then
+				LogW('Segment ' & $i & ' already complete, skipping')
+				ContinueLoop
+			EndIf
+		EndIf
+		$rangeStr = $resumeStart & '-' & $segEnd
 
 		; Open a private handle to the preallocated file. Share mode must
 		; allow read/write so the other segments can open it too.
@@ -897,11 +939,13 @@ Func NetDownloadSegmented($url, $file, $totalSize, $segments, $callback)
 		$hCurl = $a[0]
 		$hHandles[$i] = $hCurl
 
-		; Create the segment context DllStruct.
+		; Create the segment context DllStruct. The write offset starts at the
+		; resume point; the received counter starts at the bytes already on
+		; disk so the progress total stays correct.
 		Local $ctx = DllStructCreate('ptr;int64;int64;int')
 		DllStructSetData($ctx, 1, $hFileHandles[$i])
-		DllStructSetData($ctx, 2, $segStart)
-		DllStructSetData($ctx, 3, 0)
+		DllStructSetData($ctx, 2, $resumeStart)
+		DllStructSetData($ctx, 3, $g_segReceived[$i])
 		DllStructSetData($ctx, 4, $i)
 		$g_segContexts[$i] = $ctx
 
@@ -1013,9 +1057,15 @@ Func NetDownloadSegmented($url, $file, $totalSize, $segments, $callback)
 
 	If $canceled Then
 		LogW('Segmented download canceled after ' & $elapsed & 's')
+		$g_netSegProgress = 0
 		Return SetError(9, 0, False)
 	EndIf
 	If $anyError Then
+		; Keep the per-segment progress so the caller can retry with resume.
+		Global $g_netSegProgress[$segments]
+		For $i = 0 To $segments - 1
+			$g_netSegProgress[$i] = $g_segReceived[$i]
+		Next
 		If $firstErrSeg >= 0 Then
 			$g_netLastError = DllStructGetData($tErrs[$firstErrSeg], 1)
 		Else
@@ -1025,6 +1075,8 @@ Func NetDownloadSegmented($url, $file, $totalSize, $segments, $callback)
 		LogW('[ERROR] Segmented download failed after ' & $elapsed & 's: ' & $g_netLastError)
 		Return SetError(2, 0, False)
 	EndIf
+	; Success: no resume data needed anymore.
+	$g_netSegProgress = 0
 	LogW('Segmented download complete: ' & $totalSize & ' bytes in ' & $elapsed & 's')
 	Return SetError(0, 0, True)
 EndFunc
