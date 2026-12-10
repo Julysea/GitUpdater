@@ -156,6 +156,8 @@ GitUpdater.exe --force</pre>
 <p>调整“自动去掉压缩包的单层根目录”或“指定释放内容路径”，可先查看日志确认实际提取的源目录。</p>
 <h3>7z / rar 解压失败</h3>
 <p>安装 7-Zip（<code>C:\Program Files\7-Zip\7z.exe</code>），或改用 zip 资源。</p>
+<h3>下载中断了怎么办 / <code>.gitupdater</code> 文件是什么</h3>
+<p>分段下载过程中，进度会保存在下载文件旁的进度文件 <code>&lt;文件名&gt;.gitupdater</code>（每 5 秒保存一次）。下载中断（取消、失败、崩溃、重启）后，下次运行 GitUpdater 会自动从断点恢复，无需重新检查更新；进度文件与目标文件不匹配时自动丢弃并重新下载。下载完成后进度文件自动删除，平时不会看到它。</p>
 <h3>日志在哪里</h3>
 <p>默认在 exe 同目录的 <code>gitupdater.log</code>，记录了每次执行的下载、解压、复制与清理过程。</p>
 

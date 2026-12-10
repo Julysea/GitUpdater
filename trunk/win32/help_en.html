@@ -156,6 +156,8 @@ GitUpdater.exe --force</pre>
 <p>Adjust “Strip a single root folder” or “Extract path in archive”. Check the log to see which source folder was actually copied.</p>
 <h3>7z / rar extraction fails</h3>
 <p>Install 7-Zip (<code>C:\Program Files\7-Zip\7z.exe</code>) or use a zip asset instead.</p>
+<h3>What happens if the download is interrupted / what is the <code>.gitupdater</code> file</h3>
+<p>During a segmented download, progress is saved to a progress file <code>&lt;file name&gt;.gitupdater</code> next to the download file (every 5 seconds). If the download is interrupted (cancel, failure, crash, reboot), the next run of GitUpdater resumes from the breakpoint without re-checking for updates; a progress file that does not match its target file is discarded and the download starts over. The progress file is deleted automatically when the download completes, so you will not normally see it.</p>
 <h3>Where is the log</h3>
 <p>By default <code>gitupdater.log</code> next to the exe; it records every download, extraction, copy and cleanup step.</p>
 

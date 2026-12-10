@@ -21,6 +21,7 @@ It reads the latest release from the release host, downloads the specified relea
 * The check stops after 10 seconds at most: a timeout is shown with its reason and a Retry button; while checking, "Close" or the window's X stops the check and exits immediately
 * The settings window has only two buttons, "Ok" and "Cancel": "Ok" saves and returns to the previous window; "Cancel" or closing the window discards changes and returns to the previous window. On first run and with `--settings`, both exit the program
 * Download progress, automatic retry on failure, release notes
+* Resume: an interrupted segmented download (cancel, failure, crash, reboot) continues from where it stopped; retries do not start over, and the next run resumes the unfinished download directly without re-checking the repository
 * Confirmation window shows update details; updates only proceed after clicking "Yes"
 * Clicking "No" or closing the window cancels the update
 * Shows "Update complete" after finishing, waits for user to click "Close" before exiting; an "Open folder" button opens the software directory in Explorer
@@ -287,40 +288,41 @@ GitUpdater.exe --force
 
 1. Read `gitupdater.ini`.
 2. If the repository or asset file is empty (first run), show the settings window: "Ok" saves and continues, "Cancel" or closing exits. With `--settings`, "Ok" saves and exits without checking.
-3. Show the check window first, then run the checks inside it (the status line shows the current step):
+3. Scan the install folder for a download interrupted by a previous run (progress files `*.gitupdater`): if one is found and its target file is intact, skip the check and resume directly from the breakpoint in the download window (the window shows "Resuming download..."); otherwise continue with the check flow below.
+4. Show the check window first, then run the checks inside it (the status line shows the current step):
    * Validate the configuration: repository URL is valid, asset file name is not empty
    * Install directory is fixed to the folder containing `GitUpdater.exe`; check write permission
    * Derive process name from the repository name (e.g., `dcupdater` → `dcupdater.exe`), check if the target application is running and whether the target file is read-only
    * Any failure is shown in the same window with a "Retry" button to check again and "Settings" to fix the configuration
    * The check lasts at most 10 seconds; a timeout is shown with its reason. While checking, "Close" or the window's X stops the check and exits immediately
-4. Detect the release host from the URL and call the matching API:
+5. Detect the release host from the URL and call the matching API:
    * GitHub: `GET https://api.github.com/repos/{owner}/{repo}/releases?per_page=1`
    * Gitea/Forgejo: `GET {site}/api/v1/repos/{owner}/{repo}/releases?limit=1`
    * GitLab: `GET {site}/api/v4/projects/{group%2Frepo}/releases?per_page=1`
    * Take the first entry of the Releases list
-5. Read `tag_name`, the release notes (`body`, or `description` on GitLab), and `assets`; when there are no attachments, use the links from the release notes instead.
-6. Replace `[$ver]` / `[$tag]`, match assets by full file name.
-7. Compare the latest tag with `LastUpdatedVersion` (and verify `LastUpdatedRepo` still matches the configured repository):
+6. Read `tag_name`, the release notes (`body`, or `description` on GitLab), and `assets`; when there are no attachments, use the links from the release notes instead.
+7. Replace `[$ver]` / `[$tag]`, match assets by full file name.
+8. Compare the latest tag with `LastUpdatedVersion` (and verify `LastUpdatedRepo` still matches the configured repository):
    * Same and no `--force` → the check window shows "Already up to date" (the same window as for an update; the buttons become "Settings" and "Close"):
        * "Settings" → open the settings window: "Ok" saves and shows the check window again with a new check; "Cancel" exits
        * "Close" → exit
    * Same and with `--force` → continue updating
    * Different → continue
-8. If an update is needed, show the confirmation in the same check window:
+9. If an update is needed, show the confirmation in the same check window:
    * Display repository, current version, available version, and release notes
    * Only proceed after clicking "Yes" (with `--force` it continues automatically)
    * Clicking "No" or closing the window exits without downloading
    * "Settings" → open the settings window: "Ok" saves and shows the check window again with a new check; "Cancel" exits
-9. Show download progress and download the asset; retry on failure according to `DownloadRetries`.
-10. If "Update automatically after the download finishes" is ticked (default), continue below; otherwise the window shows a hint and an Update button: click Update to install, click Close or close the window to keep the file and exit.
-11. Process the downloaded file based on extension:
+10. Show download progress and download the asset; retry on failure according to `DownloadRetries`. A failed or canceled segmented download keeps its partial file and progress file; retries and the next run continue from the breakpoint.
+11. If "Update automatically after the download finishes" is ticked (default), continue below; otherwise the window shows a hint and an Update button: click Update to install, click Close or close the window to keep the file and exit.
+12. Process the downloaded file based on extension:
     * zip / 7z / rar / tar / tar.gz / tar.bz2 / tar.xz → auto-extract
     * Other formats → download only
-12. Extract the specified path from the archive based on `BinPath` configuration (empty means extract all contents).
-13. Remove old version directories (directories with a different version number).
-14. Write `LastUpdatedVersion`, clean up downloaded files according to rules.
-15. Show "Update complete" or "Download complete", wait for user to click "Close" before exiting.
-16. **Does not start the updated application.**
+13. Extract the specified path from the archive based on `BinPath` configuration (empty means extract all contents).
+14. Remove old version directories (directories with a different version number).
+15. Write `LastUpdatedVersion`, clean up downloaded files according to rules.
+16. Show "Update complete" or "Download complete", wait for user to click "Close" before exiting.
+17. **Does not start the updated application.**
 
 ## Notes
 
@@ -336,6 +338,7 @@ GitUpdater.exe --force
 * The interface language is automatically selected based on Windows display language; no external translation files.
 * The source file contains Chinese strings and must be saved as **UTF-8 with BOM**.
 * On download failure, automatic retries are performed; total attempts = `DownloadRetries` + 1.
+* Resume: during a segmented download, progress is saved to a progress file `<file name>.gitupdater` next to the download file (every 5 seconds). After an interrupted download (cancel, failure, crash, reboot), the next run resumes from the breakpoint without re-checking the repository; a progress file that does not match its target file is discarded and the download starts over; the progress file is deleted automatically when the download completes.
 * After successful archive extraction, the downloaded file is deleted according to `DeleteDownloadedFiles`.
 * Download-only mode (non-archive formats) always keeps the downloaded file.
 * Networking uses libcurl 8.23.0 (x64), embedded into the exe at compile time and unpacked to `%TEMP%\GitUpdater_libcurl_8.23.0.dll` on first run; a `lib\libcurl-x64.dll` next to the exe takes precedence. See `trunk/win32/lib/LICENSE-curl.txt` for the curl license.

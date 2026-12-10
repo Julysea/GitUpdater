@@ -125,10 +125,139 @@ CreateFile 用 CREATE_ALWAYS + GENERIC_WRITE，**共享模式设为读写共享*
 - [x] > 10MB + 支持 Range → 分段，文件完整（大小 == API size）
 - [x] > 10MB + 不支持 Range → 回退单连接
 - [x] DownloadSegments=1 → 单连接
-- [x] 下载中点取消 → 文件清理，正常退出
+- [x] 下载中点取消 → 分段：保留部分文件与进度文件（可续传）；单连接：文件清理，正常退出
 - [ ] 下载中断网 → 重试后成功或报错
 - [x] totalSize 不能被 N 整除 → 最后一段含余数，文件完整
 - [x] 代理模式下分段下载正常（socks5 / http 均验证）
 - [x] 日志记录分段数、每段范围、耗时
 - [x] 大小未知（release notes 链接）→ HEAD 补 Content-Length 后分段
 - [x] 下载期间窗口保持响应（HEAD 探测 + 下载循环均泵送消息）
+
+## 断点续传 — 实现文档
+
+### 目标
+
+分段下载中断后不从头重下：同一进程内的重试从断点继续；取消、失败、崩溃、重启后，下次运行直接恢复未完成的下载，不再重新检查仓库。
+
+### 约束
+
+- 只作用于分段下载；单连接下载失败仍删除文件重来。
+- 不引入新依赖，进度文件用 INI 格式（AutoIt 原生 IniWrite/IniRead）。
+- 进度文件与目标文件同目录（安装目录），后缀 `.gitupdater`。
+- 恢复前必须校验，任何一项不符即回退全新下载，绝不拼出损坏文件。
+
+### 改动范围
+
+| 文件 | 改动 |
+|------|------|
+| `include/net.au3` | 新增进度文件读写/查找/删除、更新说明编解码；`NetDownloadSegmented()` 增加 `$resume` 参数；传输循环定期保存进度 |
+| `include/download.au3` | 重试循环支持续传；取消/失败时保留部分文件；跨进程恢复检测；"恢复下载中..."提示 |
+| `GitUpdater.au3` | `Main()` 启动时扫描安装目录，发现可恢复的下载则跳过检查直接续传 |
+| `include/lang.au3` | 新增 `$g_tResumingLabel`（"恢复下载中..." / "Resuming download..."） |
+
+### 新增配置
+
+无新配置项。续传随分段下载自动启用（`DownloadSegments > 1` 且探测通过）。
+
+### 核心设计
+
+#### 原理
+
+两级续传：
+
+1. **进程内续传（重试）**：某次尝试失败后，各段已接收字节保留在 `$g_netSegProgress`，部分文件保留；下一次重试不删文件，每段 Range 从断点继续。
+2. **跨进程续传（重启/崩溃）**：各段进度持久化到目标文件旁的进度文件 `<文件名>.gitupdater`；下次启动时 `Main()` 扫描安装目录，目标文件与进度文件都完好则直接恢复下载，跳过仓库检查。
+
+#### 关键决策
+
+1. **进度按段记录，不按文件整体记录。** 各段独立写入同一预分配文件的不同偏移，只有按段记录才能精确恢复每段的续传起点；整体计数无法区分哪段缺哪段。
+2. **进度文件与目标文件同目录、后缀 `.gitupdater`。** 启动时按通配符扫描即可发现所有未完成任务；后缀不与任何正常文件名冲突。
+3. **进度文件同时携带显示元数据（tag、更新说明、有效版本）。** 恢复时无需重新请求仓库 API，状态窗口能立即显示版本和更新说明。
+4. **传输循环内每 5 秒定期保存。** 硬崩溃（断电、强杀进程）不会走到失败/取消路径，只有定期保存才能覆盖这种场景；5 秒一次的 INI 写入开销可忽略。
+5. **恢复前多重校验，任何一项不符即回退全新下载。** 段数与当前配置不一致、进度值越界、目标文件缺失或大小不符，都视为进度文件过期/损坏，删除进度文件重新开始。宁可重下，不可拼出损坏文件。
+6. **取消/失败保留部分文件，下载成功才删除进度文件。** 分段下载取消后不再清理部分文件（单连接仍清理），留给下次运行恢复。
+7. **更新说明编码后存入 INI。** 更新说明是多行 markdown，INI 值只能单行：反斜杠加倍、换行转 `\n` / `\r` 转义，读取时解码还原。
+
+### 技术要点
+
+#### 1. 进度文件格式
+
+`<目标文件>.gitupdater`，`[Progress]` 节：
+
+```ini
+[Progress]
+Url=...              ; 下载地址
+Size=...             ; 文件总大小（字节）
+Segments=...         ; 分段数
+Tag=...              ; 版本标签（显示用）
+ReleaseBody=...      ; 更新说明（编码后单行）
+EffectiveVersion=... ; 有效版本
+Seg0=...             ; 各段已接收字节（Seg0..SegN-1）
+```
+
+保存时先删除旧文件再写入，避免残留键。
+
+#### 2. 进度保存与读取
+
+- `_NetSegProgressSave($file, $url, $totalSize, $segments, $quiet)`：把 `$g_segReceived` 和元数据写入进度文件；`$quiet` 抑制日志（定期保存用）。
+- `_NetSegProgressRead($pf, $totalSize, $segments)`：读入 `$g_netSegProgress` 和 `$g_netSegResume*`；校验段数（须等于当前 `$g_downloadSegments`）和进度值范围（0..totalSize），不符返回 False 并清空。
+- `_NetSegProgressFind($dir)`：扫描 `$dir\*.gitupdater`，目标文件存在且大小等于记录值、进度有效 → 返回目标文件路径；否则删除该过期进度文件继续扫描。
+- `_NetSegProgressDelete($file)`：下载成功后删除进度文件。
+
+#### 3. 更新说明编解码
+
+`_NetSegEncodeNotes` / `_NetSegDecodeNotes`：反斜杠 → `\\`，CRLF/LF → `\n`，CR → `\r`；解码按转义序列还原，未知转义原样保留（`\x` → `\x`）。
+
+#### 4. NetDownloadSegmented 的 $resume 参数
+
+签名变为 `NetDownloadSegmented($url, $file, $totalSize, $segments, $callback, $resume = False)`。
+
+`$resume = True` 时：
+
+- 文件已存在且大小等于 `$totalSize`（此前尝试预分配），不再预分配；用 `CreateFileW`（GENERIC_WRITE、读写共享、OPEN_EXISTING）打开现有文件占用预分配句柄槽位，清理阶段统一关闭。
+- 每段 Range 起点 = `segStart + 该段已接收字节`；已完成的段（起点 > 段尾）跳过，不创建 handle。
+- 段上下文写入偏移从续传点开始；已接收计数从磁盘已有字节开始，进度汇总保持正确。
+- 校验失败（文件缺失/大小不符/进度数组无效）→ 记日志，回退 `$resume = False` 全新下载。
+
+#### 5. 传输循环定期保存
+
+循环内 `TimerDiff >= 5000` 时调 `_NetSegProgressSave(..., True)`，覆盖硬崩溃场景。
+
+#### 6. 失败/取消/成功后的进度处理
+
+- **取消**：进度存入 `$g_netSegProgress` 并写进度文件，返回 SetError(9)。
+- **失败**：同上，返回 SetError(2)。
+- **成功**：清空 `$g_netSegProgress`，删除进度文件。
+
+#### 7. download.au3 重试续传
+
+- 尝试失败后判定 `$segResume`：分段模式 且 部分文件存在且大小等于 `$remoteSize` 且 `$g_netSegProgress` 有效 → 下次尝试续传。
+- `$segResume` 时不删除部分文件、进度标签不清零（避免闪回 0 %）。
+- 取消或最终失败且为分段模式 → 保留部分文件和进度文件（日志 "Keeping the partial file for a later resume"），不再调 `CleanUpDownload`。
+
+#### 8. 跨进程恢复（Main 启动扫描）
+
+`Main()` 在配置检查之后、显示检查窗口之前：
+
+1. `_NetSegProgressFind($g_installPath)` 扫描安装目录。
+2. 找到 → 置 `$g_netSegDirectResume = True`，从 `$g_netSegResume*` 还原 URL、大小、tag、更新说明、有效版本；资源名从目标文件路径截取（供压缩包识别）；直接调 `DownloadAsset`，**跳过仓库检查和确认窗口**。
+3. `DownloadAsset` 内：目标文件存在且大小匹配、`$g_netSegProgress` 段数匹配 → `$segResume = True`，完成标签先显示"恢复下载中..."，直到首次进度回调报告真实百分比。
+4. 未找到 → 走原有检查流程。
+
+#### 9. 元数据传递
+
+`DownloadAsset` 把 `$tag` / `$releaseBody` 存入 `$g_netSegMetaTag` / `$g_netSegMetaBody`；`Main()` 存入 `$g_netSegMetaVersion`。`_NetSegProgressSave` 写入进度文件，恢复时经 `$g_netSegResume*` 还原。
+
+### 测试清单
+
+- [x] 分段下载中途失败 → 重试从断点继续，不从头下载
+- [x] 分段下载中途取消 → 保留部分文件和进度文件，退出
+- [x] 取消后再次运行 → 直接恢复下载（跳过仓库检查），显示"恢复下载中..."
+- [x] 崩溃（任务管理器结束进程）后再次运行 → 从最近一次定期保存点恢复
+- [x] 恢复后文件完整（大小 == 远端大小），解压安装正常
+- [x] 进度文件段数与当前 DownloadSegments 配置不符 → 忽略进度文件，全新下载
+- [x] 目标文件被手动删除/截断 → 忽略进度文件，全新下载
+- [x] 过期进度文件（目标文件不存在）→ 扫描时自动删除
+- [x] 下载成功 → 进度文件删除
+- [x] 单连接下载失败 → 仍删除文件重来（不受续传影响）
+- [x] 恢复后更新说明、版本号显示正确（编码/解码往返）
