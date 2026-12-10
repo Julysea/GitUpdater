@@ -100,6 +100,11 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 
 	If $remoteSize < 0 Then $remoteSize = 0
 
+	; Store the display metadata so the sidecar progress file can carry it and
+	; a later run can resume this download directly (without re-checking).
+	$g_netSegMetaTag = $tag
+	$g_netSegMetaBody = $releaseBody
+
 	$g_statusForm = GUICreate($g_tStatusFormTitle & ' - ' & GetSoftwareName($g_softwareUrl), $g_winW, $g_winH)
 	$g_statusDescription = GUICtrlCreateLabel($g_tStatusDownloadLabel & $g_tColon, 8, 8, 110, 17)
 	$versionLabel = GUICtrlCreateLabel($tag, 120, 8, 384, 17)
@@ -107,7 +112,7 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 	$fileLabel = GUICtrlCreateLabel(T('File: ', '文件：') & StringRegExpReplace($g_downloadFile, '^.*[\\/]', ''), 8, 32, 496, 17)
 	GUICtrlSetTip($fileLabel, $g_downloadFile)
 	$g_statusCompleteLabel = GUICtrlCreateLabel($g_tStatusCompleteLabel & $g_tColon, 8, 56, 110, 17)
-	$g_statusCompleteValue = GUICtrlCreateLabel('0 %', 120, 56, 384, 17)
+	$g_statusCompleteValue = GUICtrlCreateLabel($g_netSegDirectResume ? $g_tResumingLabel : '0 %', 120, 56, 384, 17)
 	$changelogLabel = GUICtrlCreateLabel($g_tStatusChangelogLabel & $g_tColon, 8, 80, 110, 17)
 	$changelogEdit = GUICtrlCreateEdit($changelogText, 8, 104, 496, 352, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_AUTOHSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_HSCROLL, $WS_VSCROLL))
 	$g_statusOpenFolderButton = GUICtrlCreateButton($g_tOpenFolderButton, 294, 485, 130, 25, $WS_GROUP)
@@ -125,6 +130,10 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 
 	LogW('Downloading: ' & $assetUrl)
 	LogW('Destination: ' & $g_downloadFile)
+
+	; The completion label was already created with the resuming hint above
+	; when a direct resume was detected; reset the one-shot flag.
+	$g_netSegDirectResume = False
 
 	; Probe the server for Range support once before the retry loop. When the
 	; size is unknown (e.g. release-note links), the HEAD response also
@@ -150,6 +159,23 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 	; Resume state: after a failed segmented attempt the partial file is kept
 	; and the next attempt continues each segment from where it stopped.
 	Local $segResume = False
+
+	; Cross-process resume: Main() already scanned the install folder for an
+	; interrupted download (via _NetSegProgressFind) and loaded its per-segment
+	; progress into $g_netSegProgress. If that data is present and matches this
+	; download, continue from it instead of starting over.
+	If $useSegmented And $remoteSize > 0 Then
+		If FileExists($g_downloadFile) And FileGetSize($g_downloadFile) = $remoteSize Then
+			If IsArray($g_netSegProgress) And UBound($g_netSegProgress) = $g_downloadSegments Then
+				$segResume = True
+				LogW('Resuming a download interrupted by a previous run')
+				; Show a resuming hint instead of a misleading "0 %" until the
+				; first progress callback reports the real percentage.
+				GUICtrlSetData($g_statusCompleteValue, $g_tResumingLabel)
+			EndIf
+		EndIf
+	EndIf
+
 	For $attempt = 1 To $maxAttempts
 		If $attempt > 1 Then
 			LogW('Retrying download (' & $attempt & '/' & $maxAttempts & ')')
@@ -181,7 +207,13 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 		If $g_downloadCanceled Then
 			GUIDelete($g_statusForm)
 			$g_statusForm = 0
-			CleanUpDownload(True)
+			; A canceled segmented download keeps its partial file and the
+			; sidecar progress file so the next run can resume it.
+			If $useSegmented Then
+				LogW('Keeping the partial file for a later resume: ' & $g_downloadFile)
+			Else
+				CleanUpDownload(True)
+			EndIf
 			okExit()
 			Return False
 		EndIf
@@ -216,7 +248,13 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 	If Not $success Then
 		GUIDelete($g_statusForm)
 		$g_statusForm = 0
-		CleanUpDownload(True)
+		; A failed segmented download keeps its partial file and the sidecar
+		; progress file so the next run can resume it.
+		If $useSegmented Then
+			LogW('Keeping the partial file for a later resume: ' & $g_downloadFile)
+		Else
+			CleanUpDownload(True)
+		EndIf
 		FatalError(T('Could not download the release asset:', '无法下载 Release 资源：') & @CRLF & $assetUrl & @CRLF & @CRLF & T('Error code: ', '错误代码：') & $downloadError & @CRLF & T('Attempts: ', '尝试次数：') & $maxAttempts)
 		Return False
 	EndIf

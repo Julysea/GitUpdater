@@ -77,6 +77,17 @@ Global $g_segContexts = 0    ; array: DllStruct pointers kept alive for callback
 Global $g_segWriteCb = 0     ; registered write callback for segments
 Global $g_netSegProgress = 0 ; array: bytes received per segment after the last
                              ; attempt (kept for resume; 0 = no resume data)
+; Display metadata stored in the sidecar progress file so an interrupted
+; download can resume directly without re-checking the repository.
+Global $g_netSegMetaTag = ''  ; version label written into the progress file
+Global $g_netSegMetaBody = '' ; release notes written into the progress file
+Global $g_netSegMetaVersion = '' ; effective version written into the progress file
+Global $g_netSegResumeUrl = ''  ; target file of the last _NetSegProgressFind
+Global $g_netSegResumeSize = 0
+Global $g_netSegResumeTag = ''
+Global $g_netSegResumeBody = ''
+Global $g_netSegResumeVersion = ''
+Global $g_netSegDirectResume = False ; True when Main() found an interrupted download
 Global $g_curlHeaderCb = 0   ; registered header capture callback
 Global $g_curlHeaderBuf = 0  ; DllStruct buffer for captured headers
 Global $g_curlHeaderLen = 0  ; current length of captured headers
@@ -759,6 +770,165 @@ Func _NetCurlHeaderCb()
 	Return $g_curlHeaderCb
 EndFunc
 
+; Encode a multi-line string so it fits on a single INI value line. Newlines
+; become \r / \n escape sequences and a literal backslash is doubled, so the
+; result contains no line breaks and decodes back exactly. Used only for the
+; sidecar progress file (the release notes are arbitrary markdown).
+Func _NetSegEncodeNotes($s)
+	$s = StringReplace($s, "\", "\\")
+	$s = StringReplace($s, @CRLF, "\n")
+	$s = StringReplace($s, @LF, "\n")
+	$s = StringReplace($s, @CR, "\r")
+	Return $s
+EndFunc
+
+; Decode a string produced by _NetSegEncodeNotes back to its original text.
+Func _NetSegDecodeNotes($s)
+	Local $out = ''
+	Local $i = 1
+	Local $len = StringLen($s)
+	Local $c = ''
+	While $i <= $len
+		$c = StringMid($s, $i, 1)
+		If $c = '\' And $i < $len Then
+			$c = StringMid($s, $i + 1, 1)
+			Switch $c
+				Case 'n'
+					$out &= @LF
+				Case 'r'
+					$out &= @CR
+				Case '\'
+					$out &= '\'
+				Case Else
+					$out &= '\' & $c
+			EndSwitch
+			$i += 2
+		Else
+			$out &= $c
+			$i += 1
+		EndIf
+	WEnd
+	Return $out
+EndFunc
+
+; Path of the sidecar progress file for $file, e.g. "foo.zip.gitupdater".
+; It stores the per-segment byte counts so a later process can resume a
+; download that was interrupted (cancel, crash, reboot).
+Func _NetSegProgressFile($file)
+	Return $file & '.gitupdater'
+EndFunc
+
+; Persist the per-segment progress of the last attempt to the sidecar file.
+; $g_segReceived must hold the current per-segment byte counts. The URL,
+; total size, segment count and display metadata (tag, release notes) are
+; stored too, so a later run can resume the download directly without
+; re-checking the repository. $quiet suppresses the log line (used by the
+; periodic save inside the transfer loop).
+Func _NetSegProgressSave($file, $url, $totalSize, $segments, $quiet = False)
+	Local $pf = _NetSegProgressFile($file)
+	Local $i = 0
+
+	; Start from a clean file so stale keys cannot survive.
+	If FileExists($pf) Then FileDelete($pf)
+
+	IniWrite($pf, 'Progress', 'Url', $url)
+	IniWrite($pf, 'Progress', 'Size', $totalSize)
+	IniWrite($pf, 'Progress', 'Segments', $segments)
+	IniWrite($pf, 'Progress', 'Tag', $g_netSegMetaTag)
+	; The release notes are multi-line markdown; INI values are single-line, so
+	; encode newlines (and any line that would look like a section/key) before
+	; storing. Decoded again in _NetSegProgressRead.
+	IniWrite($pf, 'Progress', 'ReleaseBody', _NetSegEncodeNotes($g_netSegMetaBody))
+	IniWrite($pf, 'Progress', 'EffectiveVersion', $g_netSegMetaVersion)
+	For $i = 0 To $segments - 1
+		IniWrite($pf, 'Progress', 'Seg' & $i, $g_segReceived[$i])
+	Next
+	If Not $quiet Then LogW('Saved download progress: ' & $pf)
+EndFunc
+
+; Read the per-segment progress from a sidecar progress file into
+; $g_netSegProgress and the display metadata into $g_netSegResume*. The
+; target file must already exist at $totalSize bytes. Returns True when the
+; progress data is valid; otherwise $g_netSegProgress is reset to 0 and
+; False is returned. $segments is the segment count the caller expects (the
+; current config); a progress file stored with a different count is stale.
+Func _NetSegProgressRead($pf, $totalSize, $segments)
+	Local $i = 0
+	Local $have = 0
+
+	$g_netSegProgress = 0
+	Local $savedSegs = Number(IniRead($pf, 'Progress', 'Segments', '0'))
+	If $savedSegs <> $segments Or $savedSegs <> $g_downloadSegments Then
+		LogW('[WARN] Progress file segment count does not match; ignoring it')
+		Return False
+	EndIf
+
+	Global $g_netSegProgress[$segments]
+	For $i = 0 To $segments - 1
+		$g_netSegProgress[$i] = Number(IniRead($pf, 'Progress', 'Seg' & $i, '0'))
+		$have += $g_netSegProgress[$i]
+	Next
+
+	; A progress value outside the total range means a corrupt file.
+	For $i = 0 To $segments - 1
+		If $g_netSegProgress[$i] < 0 Or $g_netSegProgress[$i] > $totalSize Then
+			LogW('[WARN] Progress file contains invalid values; ignoring it')
+			$g_netSegProgress = 0
+			Return False
+		EndIf
+	Next
+
+	$g_netSegResumeUrl = IniRead($pf, 'Progress', 'Url', '')
+	$g_netSegResumeSize = Number(IniRead($pf, 'Progress', 'Size', '0'))
+	$g_netSegResumeTag = IniRead($pf, 'Progress', 'Tag', '')
+	$g_netSegResumeBody = _NetSegDecodeNotes(IniRead($pf, 'Progress', 'ReleaseBody', ''))
+	$g_netSegResumeVersion = IniRead($pf, 'Progress', 'EffectiveVersion', '')
+	LogW('Loaded download progress: ' & $have & ' of ' & $totalSize & ' bytes')
+	Return True
+EndFunc
+
+; Find an interrupted download in $dir and make it resumable. Scans for
+; sidecar progress files; for each one whose target file still exists at the
+; recorded size and whose progress data is valid, the per-segment progress is
+; loaded into $g_netSegProgress and the download metadata into $g_netSegResume*.
+; Returns the target file path on success, or '' when nothing is resumable
+; (stale progress files are removed along the way).
+Func _NetSegProgressFind($dir)
+	Local $search = FileFindFirstFile($dir & '*.gitupdater')
+	Local $pf = ''
+	Local $target = ''
+	Local $size = 0
+
+	If $search = -1 Then Return ''
+
+	While 1
+		$pf = FileFindNextFile($search)
+		If @error Then ExitLoop
+		; FileFindNextFile returns the bare name; build full paths. $dir already
+		; ends with a backslash, so do not add another one.
+		$pf = $dir & $pf
+		; The target file is the progress file without its suffix.
+		$target = StringTrimRight($pf, StringLen('.gitupdater'))
+		$size = Number(IniRead($pf, 'Progress', 'Size', '0'))
+		If $size > 0 And FileExists($target) And FileGetSize($target) = $size Then
+			If _NetSegProgressRead($pf, $size, $g_downloadSegments) Then
+				FileClose($search)
+				Return $target
+			EndIf
+		EndIf
+		; Not resumable: drop the stale progress file so it is not retried.
+		FileDelete($pf)
+	WEnd
+	FileClose($search)
+	Return ''
+EndFunc
+
+; Remove the sidecar progress file (download finished or abandoned).
+Func _NetSegProgressDelete($file)
+	Local $pf = _NetSegProgressFile($file)
+	If FileExists($pf) Then FileDelete($pf)
+EndFunc
+
 ; Download $url to $file in $segments parallel ranges. $totalSize is the
 ; known file size. $callback($received, $total) may return False to cancel.
 ; With $resume = True the file already exists at $totalSize bytes (preallocated
@@ -984,6 +1154,7 @@ Func NetDownloadSegmented($url, $file, $totalSize, $segments, $callback, $resume
 	EndIf
 
 	DllStructSetData($tRunning, 1, 1)
+	Local $tProgressSave = TimerInit()
 	While DllStructGetData($tRunning, 1) <> 0
 		DllCall($g_curlDll, 'int', 'curl_multi_perform', 'ptr', $hMulti, 'ptr', DllStructGetPtr($tRunning))
 		If DllStructGetData($tRunning, 1) = 0 Then ExitLoop
@@ -994,6 +1165,15 @@ Func NetDownloadSegmented($url, $file, $totalSize, $segments, $callback, $resume
 		For $i = 0 To $segments - 1
 			$totalReceived += $g_segReceived[$i]
 		Next
+
+		; Periodically persist the per-segment progress so a hard crash
+		; (which never reaches the failure/cancel paths below) can still be
+		; resumed by a later run. Every 5 seconds is cheap and plenty.
+		If TimerDiff($tProgressSave) >= 5000 Then
+			_NetSegProgressSave($file, $url, $totalSize, $segments, True)
+			$tProgressSave = TimerInit()
+		EndIf
+
 		If $g_segCallback <> '' Then
 			If Call($g_segCallback, $totalReceived, $g_segTotal) = False Then
 				$canceled = True
@@ -1057,7 +1237,12 @@ Func NetDownloadSegmented($url, $file, $totalSize, $segments, $callback, $resume
 
 	If $canceled Then
 		LogW('Segmented download canceled after ' & $elapsed & 's')
-		$g_netSegProgress = 0
+		; Keep the progress in memory and on disk so a later run can resume.
+		Global $g_netSegProgress[$segments]
+		For $i = 0 To $segments - 1
+			$g_netSegProgress[$i] = $g_segReceived[$i]
+		Next
+		_NetSegProgressSave($file, $url, $totalSize, $segments)
 		Return SetError(9, 0, False)
 	EndIf
 	If $anyError Then
@@ -1066,6 +1251,8 @@ Func NetDownloadSegmented($url, $file, $totalSize, $segments, $callback, $resume
 		For $i = 0 To $segments - 1
 			$g_netSegProgress[$i] = $g_segReceived[$i]
 		Next
+		; Also persist it so a later process can resume after a crash.
+		_NetSegProgressSave($file, $url, $totalSize, $segments)
 		If $firstErrSeg >= 0 Then
 			$g_netLastError = DllStructGetData($tErrs[$firstErrSeg], 1)
 		Else
@@ -1077,6 +1264,7 @@ Func NetDownloadSegmented($url, $file, $totalSize, $segments, $callback, $resume
 	EndIf
 	; Success: no resume data needed anymore.
 	$g_netSegProgress = 0
+	_NetSegProgressDelete($file)
 	LogW('Segmented download complete: ' & $totalSize & ' bytes in ' & $elapsed & 's')
 	Return SetError(0, 0, True)
 EndFunc

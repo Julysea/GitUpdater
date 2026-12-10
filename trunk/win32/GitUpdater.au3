@@ -144,6 +144,7 @@ Global $g_tUpdateButton = '&Update'
 Global $g_tStatusFormTitle = 'GitUpdater Status'
 Global $g_tStatusDownloadLabel = 'Downloading'
 Global $g_tStatusCompleteLabel = 'Complete'
+Global $g_tResumingLabel = 'Resuming download...'
 Global $g_tStatusExtractLabel = 'Extracting'
 Global $g_tStatusChangelogLabel = 'Release notes'
 Global $g_tUpdateCompleteLabel = 'Update complete'
@@ -210,6 +211,31 @@ Func Main()
 			Exit
 		EndIf
 	EndIf
+
+	; A previous run may have left an interrupted download. If the target file
+	; and its sidecar progress file are both intact, resume it directly instead
+	; of re-checking the repository. $g_installPath is resolved here because the
+	; normal check path resolves it too (inside RunUpdateCheck).
+	$g_installPath = ResolveDir($g_installDir)
+	Local $resumeFile = _NetSegProgressFind($g_installPath)
+	If $resumeFile <> '' Then
+		LogW('Resuming interrupted download: ' & $resumeFile)
+		$g_netSegDirectResume = True
+		$g_downloadFile = $resumeFile
+		$assetUrl = $g_netSegResumeUrl
+		$assetSize = $g_netSegResumeSize
+		$tag = $g_netSegResumeTag
+		$releaseBody = $g_netSegResumeBody
+		$effectiveVersion = $g_netSegResumeVersion
+		$versionLabel = $g_netSegResumeTag
+		$g_netSegMetaVersion = $effectiveVersion
+		; Derive the asset name (filename) from the target path for archive detection.
+		$assetName = StringRegExpReplace($resumeFile, '^.*[\\/]', '')
+
+		If Not DownloadAsset($assetUrl, $assetSize, $versionLabel, $releaseBody) Then
+			okExit()
+		EndIf
+	Else
 
 	; Show the window first; the configuration check and the release lookup
 	; run while it is visible and their result is displayed in it. This
@@ -306,9 +332,12 @@ Func Main()
 	If $resolvedAsset <> $g_assetFile Then LogW('Resolved asset: ' & $g_assetFile & ' -> ' & $resolvedAsset)
 	LogW('Selected asset: ' & $assetName & ' (' & $assetSize & ' bytes)')
 
+	$g_netSegMetaVersion = $effectiveVersion
 	If Not DownloadAsset($assetUrl, $assetSize, $versionLabel, $releaseBody) Then
 		okExit()
 	EndIf
+
+	EndIf ; end of resume/normal-flow branch
 
 	$willProcess = (GetArchiveKind($assetName) <> '')
 
