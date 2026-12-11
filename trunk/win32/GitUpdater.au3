@@ -242,15 +242,17 @@ Func Main()
 	; replaces the old order (check everything, then open a window), which
 	; left the user without any window during the network request.
 	$checkResult = ShowCheck('RunUpdateCheck')
-	If $checkResult = 'settings' Then
+	While $checkResult = 'settings'
 		LogW('Redefining configuration from the update window')
 		If RedefineSettings() = 'ok' Then
 			; Restart with the saved values; the new check window displays the
 			; result for the new configuration.
 			Main()
 		EndIf
-		okExit()
-	EndIf
+		; Cancel: go back to the check window and check again with the
+		; current configuration.
+		$checkResult = ShowCheck('RunUpdateCheck')
+	WEnd
 	If $checkResult <> 'yes' Then
 		LogW('Update declined, already up to date, or check failed')
 		okExit()

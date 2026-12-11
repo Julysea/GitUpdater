@@ -16,6 +16,10 @@
 ; reach globals.
 Global $g_checkForm = 0
 Global $g_checkTitleLabel = 0
+Global $g_checkRepoLabel = 0         ; Clickable repository URL link
+Global $g_repoLinkLastClick = 0      ; TimerInit() of the last link activation
+Global $g_urlSubclassProc = 0        ; DllCallback for clickable URLs in edit boxes
+Global Const $WM_APP_URLCLICK = 0x8000 + 100
 Global $g_checkCurrentLabel = 0
 Global $g_checkVersionCtrl = 0
 Global $g_checkNotesLabel = 0
@@ -82,6 +86,24 @@ Func ShowHelp()
 	EndIf
 	LogW('Opening help: ' & $file)
 	ShellExecute($file)
+EndFunc
+
+; Error message window used instead of MsgBox, so an address inside the text
+; can be clicked. Same layout as the other windows; Close ends it.
+Func ShowLinkMessage($title, $msg)
+	Local $form = GUICreate($title, $g_winW, $g_winH)
+	Local $edit = GUICtrlCreateEdit(StringRegExpReplace($msg, "\r?\n", @CRLF), 8, 8, 496, 462, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_AUTOHSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_HSCROLL, $WS_VSCROLL))
+	Local $btnClose = GUICtrlCreateButton($g_tCloseButton, 416, 480, 80, 25, $WS_GROUP)
+	Local $message = 0
+
+	_EnableEditLinks($edit)
+	GUISetState(@SW_SHOW, $form)
+	WinActivate($form)
+	While True
+		$message = GUIGetMsg()
+		If $message = $GUI_EVENT_CLOSE Or $message = $btnClose Then ExitLoop
+	WEnd
+	GUIDelete($form)
 EndFunc
 
 ; $mode = 'initial'  : first run or --settings. The caller exits on 'cancel'.
@@ -235,6 +257,7 @@ EndFunc
 ; once, and the whole check is limited to $g_checkTimeoutMs.
 Func _CheckPumpHook($msg)
 	If Not $g_checkBusy Then Return
+	If $msg = $g_checkRepoLabel Then _OpenUrl($g_softwareUrl)
 	If $msg = $GUI_EVENT_CLOSE Or $msg = $g_checkCloseButton Then _AbortCheck()
 	If $g_checkStart <> 0 And TimerDiff($g_checkStart) >= $g_checkTimeoutMs Then
 		$g_checkTimedOut = True
@@ -306,6 +329,147 @@ Func ShowCheckResult($state)
 	WinActivate($g_checkForm)
 EndFunc
 
+; Width of $text in the font of an existing control (pixels).
+Func _CtrlTextWidth($ctrl, $text)
+	Local $hWnd = GUICtrlGetHandle($ctrl)
+	Local $hFont = GUICtrlSendMsg($ctrl, 0x0031, 0, 0) ; WM_GETFONT
+	Local $hDC = DllCall('user32.dll', 'ptr', 'GetDC', 'hwnd', $hWnd)[0]
+	Local $hOld = 0
+	Local $size = DllStructCreate('long cx;long cy')
+
+	If $hFont <> 0 Then $hOld = DllCall('gdi32.dll', 'ptr', 'SelectObject', 'ptr', $hDC, 'ptr', $hFont)[0]
+	DllCall('gdi32.dll', 'bool', 'GetTextExtentPoint32W', 'ptr', $hDC, 'wstr', $text, 'int', StringLen($text), 'struct*', $size)
+	If $hOld <> 0 Then DllCall('gdi32.dll', 'ptr', 'SelectObject', 'ptr', $hDC, 'ptr', $hOld)
+	DllCall('user32.dll', 'int', 'ReleaseDC', 'hwnd', $hWnd, 'ptr', $hDC)
+	Return DllStructGetData($size, 'cx')
+EndFunc
+
+; The repository URL is shown as a clickable link. The "Repository:" prefix is
+; a separate plain label, so only the address itself receives clicks. The URL
+; label uses $SS_NOTIFY, which makes a click arrive in the message loop as the
+; label's control id; plain labels send no notification at all.
+Func _CreateRepoLink($url)
+	Local $prefix = T('Repository: ', '仓库：')
+	Local $prefixLabel = GUICtrlCreateLabel($prefix, 8, 36, 496, 17)
+	Local $width = _CtrlTextWidth($prefixLabel, $prefix)
+	If $width <= 0 Then $width = 76
+	GUICtrlSetPos($prefixLabel, 8, 36, $width, 17)
+	Local $label = GUICtrlCreateLabel($url, 8 + $width, 36, 496 - $width, 17, $SS_NOTIFY)
+	GUICtrlSetColor($label, 0x0000CC)
+	GUICtrlSetFont($label, -1, 400, 4) ; 4 = underline
+	GUICtrlSetCursor($label, 32649)    ; 32649 = hand cursor (IDC_HAND)
+	GUICtrlSetTip($label, $url & @CRLF & @CRLF & T('Click to open the repository page in your browser', '点击在浏览器中打开仓库页面'))
+	Return $label
+EndFunc
+
+; Open a link in the default browser. Used by every clickable address in the
+; UI, so the debounce also stops the STN_CLICKED/STN_DBLCLK pair of a double
+; click from opening two tabs.
+Func _OpenUrl($url)
+	If $url = '' Then Return
+	Local $now = TimerInit()
+	If $g_repoLinkLastClick <> 0 And TimerDiff($g_repoLinkLastClick) < 1200 Then Return
+	$g_repoLinkLastClick = $now
+	; Accept the same shorthand the parser accepts ("owner/repo" means GitHub
+	; and a missing scheme means https), so the link also works when the
+	; configured value is not a complete URL.
+	If Not StringRegExp($url, '(?i)^https?://') Then
+		If StringRegExp($url, '^[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+') Then
+			$url = 'https://github.com/' & $url
+		Else
+			$url = 'https://' & $url
+		EndIf
+	EndIf
+	LogW('Opening link: ' & $url)
+	ShellExecute($url)
+EndFunc
+
+; Read-only text boxes (release notes, error details) also show addresses.
+; A click on such an address opens it; clicks on ordinary text are ignored.
+Func _OpenUrlAtCursor($hEdit)
+	If $hEdit = 0 Then Return False
+
+	Local $pt = DllStructCreate('long x;long y')
+	DllCall('user32.dll', 'bool', 'GetCursorPos', 'struct*', $pt)
+	DllCall('user32.dll', 'bool', 'ScreenToClient', 'hwnd', $hEdit, 'struct*', $pt)
+	Local $cx = DllStructGetData($pt, 'x')
+	Local $cy = DllStructGetData($pt, 'y')
+
+	; Only a click inside the text area counts. (WindowFromPoint cannot be
+	; used here: an IME window can sit above the edit at the cursor point.)
+	Local $rect = DllStructCreate('long l;long t;long r;long b')
+	DllCall('user32.dll', 'bool', 'GetClientRect', 'hwnd', $hEdit, 'struct*', $rect)
+	If $cx < 0 Or $cy < 0 Or $cx >= DllStructGetData($rect, 'r') Or $cy >= DllStructGetData($rect, 'b') Then Return False
+
+	Local $lParam = BitOR(BitAND($cx, 0xFFFF), BitShift(BitAND($cy, 0xFFFF), -16))
+	Local $packed = DllCall('user32.dll', 'lresult', 'SendMessageW', 'hwnd', $hEdit, 'uint', 0x00D7, 'wparam', 0, 'lparam', $lParam)[0] ; EM_CHARFROMPOS
+	If $packed < 0 Then Return False
+	; A multiline edit returns the character index in the low word and the
+	; line index in the high word.
+	Local $char = BitAND($packed, 0xFFFF)
+
+	Local $len = DllCall('user32.dll', 'lresult', 'SendMessageW', 'hwnd', $hEdit, 'uint', 0x000E, 'wparam', 0, 'lparam', 0)[0] ; WM_GETTEXTLENGTH
+	Local $buf = DllStructCreate('wchar[' & ($len + 1) & ']')
+	DllCall('user32.dll', 'lresult', 'SendMessageW', 'hwnd', $hEdit, 'uint', 0x000D, 'wparam', $len + 1, 'lparam', DllStructGetPtr($buf)) ; WM_GETTEXT
+	Local $text = DllStructGetData($buf, 1)
+	If $len = 0 Then Return False
+	Local $pos = $char + 1
+	If $pos > $len Then $pos = $len
+
+	; Expand to the whitespace-delimited token around the clicked character.
+	Local $start = $pos
+	While $start > 1 And Not StringRegExp(StringMid($text, $start - 1, 1), '\s')
+		$start -= 1
+	WEnd
+	Local $end = $pos
+	While $end <= $len And Not StringRegExp(StringMid($text, $end, 1), '\s')
+		$end += 1
+	WEnd
+
+	Local $token = StringMid($text, $start, $end - $start)
+	Local $m = StringRegExp($token, '(?i)https?://[^\s<>"'']+', 1)
+	If @error Then Return False
+	Local $url = $m[0]
+
+	; Trailing punctuation usually belongs to the surrounding markdown.
+	While StringLen($url) > 0 And StringInStr('.,;:!?)]}>\*_`''"', StringRight($url, 1)) > 0
+		$url = StringLeft($url, StringLen($url) - 1)
+	WEnd
+	If StringLen($url) < 9 Then Return False
+
+	_OpenUrl($url)
+	Return True
+EndFunc
+
+; Make the addresses in a read-only edit box clickable. The edit is subclassed
+; so it can report its own WM_LBUTTONUP; the click is posted to the parent
+; window, where _OnEditLinkClick opens the address under the cursor. This is
+; needed because a click inside a child edit does not reach the GUI message
+; loop otherwise.
+Func _EnableEditLinks($ctrl)
+	Local $hEdit = GUICtrlGetHandle($ctrl)
+	If $hEdit = 0 Then Return
+
+	If $g_urlSubclassProc = 0 Then
+		$g_urlSubclassProc = DllCallbackRegister('_EditLinkProc', 'lresult', 'hwnd;uint;wparam;lparam;uint_ptr;dword_ptr')
+		GUIRegisterMsg($WM_APP_URLCLICK, '_OnEditLinkClick')
+	EndIf
+	DllCall('comctl32.dll', 'bool', 'SetWindowSubclass', 'hwnd', $hEdit, 'ptr', DllCallbackGetPtr($g_urlSubclassProc), 'uint_ptr', 1, 'dword_ptr', 0)
+EndFunc
+
+Func _EditLinkProc($hWnd, $iMsg, $wParam, $lParam, $iId, $pData)
+	If $iMsg = $WM_LBUTTONUP Then
+		Local $hParent = DllCall('user32.dll', 'hwnd', 'GetParent', 'hwnd', $hWnd)[0]
+		DllCall('user32.dll', 'bool', 'PostMessageW', 'hwnd', $hParent, 'uint', $WM_APP_URLCLICK, 'wparam', $hWnd, 'lparam', 0)
+	EndIf
+	Return DllCall('comctl32.dll', 'lresult', 'DefSubclassProc', 'hwnd', $hWnd, 'uint', $iMsg, 'wparam', $wParam, 'lparam', $lParam)[0]
+EndFunc
+
+Func _OnEditLinkClick($hWnd, $msg, $wParam, $lParam)
+	_OpenUrlAtCursor($wParam)
+	Return $GUI_RUNDEFMSG
+EndFunc
+
 ; The single window that is shown before anything is checked: it appears
 ; immediately, then the configuration and the release are checked while it is
 ; visible, and the result (update available / already up to date / error) is
@@ -327,11 +491,12 @@ Func ShowCheck($checkFunc)
 	$g_checkForm = GUICreate('GitUpdater - ' & $name, $g_winW, $g_winH)
 	$g_checkTitleLabel = GUICtrlCreateLabel('', 8, 10, 496, 17)
 	GUICtrlSetFont($g_checkTitleLabel, 10, 600)
-	GUICtrlCreateLabel(T('Repository: ', '仓库：') & $g_softwareUrl, 8, 36, 496, 17)
+	$g_checkRepoLabel = _CreateRepoLink($g_softwareUrl)
 	$g_checkCurrentLabel = GUICtrlCreateLabel('', 8, 60, 496, 17)
 	$g_checkVersionCtrl = GUICtrlCreateLabel('', 8, 84, 496, 17)
 	$g_checkNotesLabel = GUICtrlCreateLabel(T('Release notes:', '更新说明：'), 8, 112, 496, 17)
 	$g_checkNotesEdit = GUICtrlCreateEdit('', 8, 134, 496, 286, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_AUTOHSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_HSCROLL, $WS_VSCROLL))
+	_EnableEditLinks($g_checkNotesEdit)
 	$g_checkStatusLabel = GUICtrlCreateLabel('', 8, 426, 496, 30)
 	$g_checkProgress = GUICtrlCreateProgress(8, 462, 496, 10, $PBS_MARQUEE)
 	$g_checkSettingsButton = GUICtrlCreateButton($g_tSettingsButton, 202, 480, 120, 25, $WS_GROUP)
@@ -393,6 +558,8 @@ Func ShowCheck($checkFunc)
 						GUIDelete($g_checkForm)
 						$g_checkForm = 0
 						Return 'settings'
+					Case $g_checkRepoLabel
+						_OpenUrl($g_softwareUrl)
 					Case $g_checkRetryButton
 						ShowCheckBusy()
 						ExitLoop

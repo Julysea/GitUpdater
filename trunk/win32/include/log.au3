@@ -18,12 +18,12 @@ EndFunc
 
 Func FatalError($msg)
 	LogW('[ERROR] ' & $msg)
-	MsgBox($MB_ICONERROR, 'GitUpdater', $msg)
+	ShowLinkMessage('GitUpdater', $msg)
 EndFunc
 
 Func NetworkError($msg)
 	LogW('[ERROR] ' & $msg)
-	If $g_suppressErrors <> 'yes' Then MsgBox($MB_ICONERROR, 'GitUpdater', $msg)
+	If $g_suppressErrors <> 'yes' Then ShowLinkMessage('GitUpdater', $msg)
 EndFunc
 
 Func okExit()

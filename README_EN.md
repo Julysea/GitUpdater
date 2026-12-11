@@ -16,6 +16,7 @@ It reads the latest release from the release host, downloads the specified relea
 * Uses download links from the release notes when a release has no attached assets
 * Compares only the latest tag string: skips if the same, updates if different; no rc/beta semantic version comparison
 * The window is shown before anything is checked: the configuration check and the release lookup run while it is visible, and both the progress text (checking the configuration / install folder / latest release...) and the final result are displayed in it
+* Displayed addresses are clickable (the repository URL in the check window, and links in release notes and error details) and open in the default browser; prefixes such as "Repository:" are not part of the clickable area
 * Shows "Already up to date" in the same check window when no update is needed, with a "Settings" button and a "Close" button
 * A failed check shows the reason in the same window, with a "Retry" button to check again and "Settings" to fix the configuration
 * The check stops after 10 seconds at most: a timeout is shown with its reason and a Retry button; while checking, "Close" or the window's X stops the check and exits immediately
@@ -304,7 +305,7 @@ GitUpdater.exe --force
 7. Replace `[$ver]` / `[$tag]`, match assets by full file name.
 8. Compare the latest tag with `LastUpdatedVersion` (and verify `LastUpdatedRepo` still matches the configured repository):
    * Same and no `--force` → the check window shows "Already up to date" (the same window as for an update; the buttons become "Settings" and "Close"):
-       * "Settings" → open the settings window: "Ok" saves and shows the check window again with a new check; "Cancel" exits
+       * "Settings" → open the settings window: "Ok" saves and shows the check window again with a new check; "Cancel" returns to the check window
        * "Close" → exit
    * Same and with `--force` → continue updating
    * Different → continue
@@ -312,7 +313,7 @@ GitUpdater.exe --force
    * Display repository, current version, available version, and release notes
    * Only proceed after clicking "Yes" (with `--force` it continues automatically)
    * Clicking "No" or closing the window exits without downloading
-   * "Settings" → open the settings window: "Ok" saves and shows the check window again with a new check; "Cancel" exits
+   * "Settings" → open the settings window: "Ok" saves and shows the check window again with a new check; "Cancel" returns to the check window
 10. Show download progress and download the asset; retry on failure according to `DownloadRetries`. A failed or canceled segmented download keeps its partial file and progress file; retries and the next run continue from the breakpoint.
 11. If "Update automatically after the download finishes" is ticked (default), continue below; otherwise the window shows a hint and an Update button: click Update to install, click Close or close the window to keep the file and exit.
 12. Process the downloaded file based on extension:
