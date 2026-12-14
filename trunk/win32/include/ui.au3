@@ -585,15 +585,17 @@ Func ConfirmAsset($configured, $resolved, $matched, $score, $version, $notes, $a
 	Local $lblResolved = GUICtrlCreateLabel(T('Looked for: ', '查找的文件：') & $resolved, 8, 102, 496, 17)
 	Local $lblMatched = GUICtrlCreateLabel(T('Closest file: ', '最接近的文件：') & $matched, 8, 124, 496, 17)
 	Local $lblScore = GUICtrlCreateLabel(T('Similarity: ', '相似度：') & Round($score) & ' %', 8, 146, 496, 17)
+	; The repository address is clickable and opens the repository page.
+	Local $repoLabel = _CreateRepoLink($g_softwareUrl, 168)
 	GUICtrlSetColor($lblConfigured, 0x0000CC)
 	GUICtrlSetFont($lblConfigured, -1, 300)
 	GUICtrlSetColor($lblMatched, 0x0000CC)
 	GUICtrlSetFont($lblMatched, -1, 300)
 	GUICtrlSetColor($lblScore, 0x0000CC)
 	GUICtrlSetFont($lblScore, -1, 300)
-	Local $chkPick = GUICtrlCreateCheckbox(T('Download the file I select in the list', '下载我在列表中选择的内容'), 8, 172, 496, 17)
-	Local $lblFiles = GUICtrlCreateLabel(T('Available files:', '可用文件：'), 8, 196, 496, 17)
-	Local $listFiles = GUICtrlCreateList('', 8, 218, 496, 226)
+	Local $chkPick = GUICtrlCreateCheckbox(T('Download the file I select in the list', '下载我在列表中选择的内容'), 8, 194, 496, 17)
+	Local $lblFiles = GUICtrlCreateLabel(T('Available files:', '可用文件：'), 8, 218, 496, 17)
+	Local $listFiles = GUICtrlCreateList('', 8, 240, 496, 204)
 	Local $btnSettings = GUICtrlCreateButton($g_tSettingsButton, 202, 460, 120, 25, $WS_GROUP)
 	Local $btnDownload = GUICtrlCreateButton(T('&Download', '下载(&D)'), 416, 460, 80, 25, $WS_GROUP)
 	Local $btnCancel = GUICtrlCreateButton($g_tCancelButton, 330, 460, 80, 25, $WS_GROUP)
@@ -668,6 +670,8 @@ Func ConfirmAsset($configured, $resolved, $matched, $score, $version, $notes, $a
 				Case $btnSettings
 					GUIDelete($form)
 					Return 'settings'
+				Case $repoLabel
+					_OpenUrl($g_softwareUrl)
 			EndSwitch
 		EndIf
 	WEnd
