@@ -102,6 +102,7 @@ Global $g_force = False
 Global $g_installPath = ''
 Global $g_downloadFile = ''
 Global $g_statusForm = 0
+Global $g_statusRepoLabel = 0        ; Clickable repository URL link in the status window
 Global $g_statusDescription = 0
 Global $g_statusCompleteLabel = 0
 Global $g_statusCompleteValue = 0

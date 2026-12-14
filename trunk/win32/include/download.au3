@@ -52,6 +52,7 @@ Func DownloadProgress($received, $total)
 	EndIf
 
 	$msg = GUIGetMsg()
+	If $msg = $g_statusRepoLabel Then _OpenUrl($g_softwareUrl)
 	If $msg = $GUI_EVENT_CLOSE Or $msg = $g_statusCloseButton Then
 		LogW('Download canceled')
 		$g_downloadCanceled = True
@@ -111,10 +112,12 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 	GUICtrlSetTip($versionLabel, $g_downloadFile)
 	$fileLabel = GUICtrlCreateLabel(T('File: ', '文件：') & StringRegExpReplace($g_downloadFile, '^.*[\\/]', ''), 8, 32, 496, 17)
 	GUICtrlSetTip($fileLabel, $g_downloadFile)
-	$g_statusCompleteLabel = GUICtrlCreateLabel($g_tStatusCompleteLabel & $g_tColon, 8, 56, 110, 17)
-	$g_statusCompleteValue = GUICtrlCreateLabel($g_netSegDirectResume ? $g_tResumingLabel : '0 %', 120, 56, 384, 17)
-	$changelogLabel = GUICtrlCreateLabel($g_tStatusChangelogLabel & $g_tColon, 8, 80, 110, 17)
-	$changelogEdit = GUICtrlCreateEdit($changelogText, 8, 104, 496, 352, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_AUTOHSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_HSCROLL, $WS_VSCROLL))
+	; The repository address is clickable and opens the repository page.
+	$g_statusRepoLabel = _CreateRepoLink($g_softwareUrl, 56)
+	$g_statusCompleteLabel = GUICtrlCreateLabel($g_tStatusCompleteLabel & $g_tColon, 8, 80, 110, 17)
+	$g_statusCompleteValue = GUICtrlCreateLabel($g_netSegDirectResume ? $g_tResumingLabel : '0 %', 120, 80, 384, 17)
+	$changelogLabel = GUICtrlCreateLabel($g_tStatusChangelogLabel & $g_tColon, 8, 104, 110, 17)
+	$changelogEdit = GUICtrlCreateEdit($changelogText, 8, 128, 496, 328, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_AUTOHSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_HSCROLL, $WS_VSCROLL))
 	_EnableEditLinks($changelogEdit)
 	$g_statusOpenFolderButton = GUICtrlCreateButton($g_tOpenFolderButton, 294, 485, 130, 25, $WS_GROUP)
 	$g_statusUpdateButton = GUICtrlCreateButton($g_tUpdateButton, 344, 485, 80, 25, $WS_GROUP)
@@ -292,6 +295,7 @@ Func WaitForStatusUpdate()
 		If $msg <> 0 Then
 			If $msg = $GUI_EVENT_CLOSE Or $msg = $g_statusCloseButton Then Return 'close'
 			If $msg = $g_statusUpdateButton Then Return 'update'
+			If $msg = $g_statusRepoLabel Then _OpenUrl($g_softwareUrl)
 			If $msg = $g_statusOpenFolderButton Then
 				LogW('Opening install folder: ' & $g_installPath)
 				ShellExecute($g_installPath)

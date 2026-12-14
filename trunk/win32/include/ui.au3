@@ -54,6 +54,7 @@ Func WaitForStatusClose()
 		$msg = GUIGetMsg()
 		If $msg <> 0 Then
 			If $msg = $GUI_EVENT_CLOSE Or $msg = $g_statusCloseButton Then Return
+			If $msg = $g_statusRepoLabel Then _OpenUrl($g_softwareUrl)
 			If $msg = $g_statusOpenFolderButton Then
 				LogW('Opening install folder: ' & $g_installPath)
 				ShellExecute($g_installPath)
@@ -348,13 +349,14 @@ EndFunc
 ; a separate plain label, so only the address itself receives clicks. The URL
 ; label uses $SS_NOTIFY, which makes a click arrive in the message loop as the
 ; label's control id; plain labels send no notification at all.
-Func _CreateRepoLink($url)
+; $y is the row position; the caller handles clicks on the returned control id.
+Func _CreateRepoLink($url, $y = 36)
 	Local $prefix = T('Repository: ', '仓库：')
-	Local $prefixLabel = GUICtrlCreateLabel($prefix, 8, 36, 496, 17)
+	Local $prefixLabel = GUICtrlCreateLabel($prefix, 8, $y, 496, 17)
 	Local $width = _CtrlTextWidth($prefixLabel, $prefix)
 	If $width <= 0 Then $width = 76
-	GUICtrlSetPos($prefixLabel, 8, 36, $width, 17)
-	Local $label = GUICtrlCreateLabel($url, 8 + $width, 36, 496 - $width, 17, $SS_NOTIFY)
+	GUICtrlSetPos($prefixLabel, 8, $y, $width, 17)
+	Local $label = GUICtrlCreateLabel($url, 8 + $width, $y, 496 - $width, 17, $SS_NOTIFY)
 	GUICtrlSetColor($label, 0x0000CC)
 	GUICtrlSetFont($label, -1, 400, 4) ; 4 = underline
 	GUICtrlSetCursor($label, 32649)    ; 32649 = hand cursor (IDC_HAND)
