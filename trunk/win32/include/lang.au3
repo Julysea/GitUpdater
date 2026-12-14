@@ -28,6 +28,11 @@ Func SetLanguage()
 	$g_tDownloadCompleteLabel = T('Download complete', '下载完成')
 	$g_tDownloadedHintLabel = T('Downloaded. Click "Update" to install it now.', '已下载完成，点击"更新"立即安装。')
 	$g_tColon = T(': ', '：')
+
+	; Link configuration (see the "Link configuration" block in ui.au3):
+	; the text shown by every clickable link in the UI.
+	$g_linkRepoPrefix = T('Repository: ', '仓库：')
+	$g_linkRepoTip = T('Click to open the repository page in your browser', '点击在浏览器中打开仓库页面')
 EndFunc
 
 Func T($en, $zh)

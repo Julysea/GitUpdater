@@ -16,10 +16,33 @@
 ; reach globals.
 Global $g_checkForm = 0
 Global $g_checkTitleLabel = 0
-Global $g_checkRepoLabel = 0         ; Clickable repository URL link
 Global $g_repoLinkLastClick = 0      ; TimerInit() of the last link activation
 Global $g_urlSubclassProc = 0        ; DllCallback for clickable URLs in edit boxes
 Global Const $WM_APP_URLCLICK = 0x8000 + 100
+
+; ---------------------------------------------------------------------------
+; Link configuration
+;
+; Every clickable link in the UI is described by one configuration record and
+; created through the helpers below, so adding a link to a window is a single
+; call and click handling is uniform everywhere.
+;
+;   Link style (label links):
+;     $g_linkColor / $g_linkUnderline / $g_linkCursor / $g_linkRowH
+;   Link text (prefix and tooltip):
+;     $g_linkRepoPrefix / $g_linkRepoTip
+;   Active links:
+;     $g_linkRegistry - one row per live link: [control id, url]. Windows
+;     register their links here; _HandleLinkClick dispatches clicks for any
+;     registered control, so message loops never compare control ids by hand.
+; ---------------------------------------------------------------------------
+Global $g_linkColor = 0x0000CC       ; Link text color (blue)
+Global $g_linkUnderline = 4          ; GUICtrlSetFont weight: 4 = underline
+Global $g_linkCursor = 32649         ; IDC_HAND
+Global $g_linkRowH = 17              ; Height of a link row
+Global $g_linkRepoPrefix = ''        ; Resolved by SetLanguage; '' = use default
+Global $g_linkRepoTip = ''           ; Resolved by SetLanguage; '' = use default
+Global $g_linkRegistry[0][2]         ; [control id, url] of every live link
 Global $g_checkCurrentLabel = 0
 Global $g_checkVersionCtrl = 0
 Global $g_checkNotesLabel = 0
@@ -54,7 +77,7 @@ Func WaitForStatusClose()
 		$msg = GUIGetMsg()
 		If $msg <> 0 Then
 			If $msg = $GUI_EVENT_CLOSE Or $msg = $g_statusCloseButton Then Return
-			If $msg = $g_statusRepoLabel Then _OpenUrl($g_softwareUrl)
+			If _HandleLinkClick($msg) Then ContinueLoop
 			If $msg = $g_statusOpenFolderButton Then
 				LogW('Opening install folder: ' & $g_installPath)
 				ShellExecute($g_installPath)
@@ -105,6 +128,7 @@ Func ShowLinkMessage($title, $msg)
 		If $message = $GUI_EVENT_CLOSE Or $message = $btnClose Then ExitLoop
 	WEnd
 	GUIDelete($form)
+	_ClearLinkRegistry()
 EndFunc
 
 ; $mode = 'initial'  : first run or --settings. The caller exits on 'cancel'.
@@ -258,7 +282,7 @@ EndFunc
 ; once, and the whole check is limited to $g_checkTimeoutMs.
 Func _CheckPumpHook($msg)
 	If Not $g_checkBusy Then Return
-	If $msg = $g_checkRepoLabel Then _OpenUrl($g_softwareUrl)
+	_HandleLinkClick($msg)
 	If $msg = $GUI_EVENT_CLOSE Or $msg = $g_checkCloseButton Then _AbortCheck()
 	If $g_checkStart <> 0 And TimerDiff($g_checkStart) >= $g_checkTimeoutMs Then
 		$g_checkTimedOut = True
@@ -277,6 +301,7 @@ Func _AbortCheck()
 	FileDelete(@TempDir & '\gitupdater_http_' & @AutoItPID & '.tmp')
 	If $g_checkForm <> 0 Then GUIDelete($g_checkForm)
 	$g_checkForm = 0
+	_ClearLinkRegistry()
 	okExit()
 EndFunc
 
@@ -345,23 +370,52 @@ Func _CtrlTextWidth($ctrl, $text)
 	Return DllStructGetData($size, 'cx')
 EndFunc
 
-; The repository URL is shown as a clickable link. The "Repository:" prefix is
-; a separate plain label, so only the address itself receives clicks. The URL
-; label uses $SS_NOTIFY, which makes a click arrive in the message loop as the
-; label's control id; plain labels send no notification at all.
-; $y is the row position; the caller handles clicks on the returned control id.
-Func _CreateRepoLink($url, $y = 36)
-	Local $prefix = T('Repository: ', '仓库：')
-	Local $prefixLabel = GUICtrlCreateLabel($prefix, 8, $y, 496, 17)
+; Create a clickable link label from the link configuration and register it in
+; $g_linkRegistry, so _HandleLinkClick dispatches its clicks like every other
+; link. The prefix is a separate plain label, so only the address itself
+; receives clicks. The URL label uses $SS_NOTIFY, which makes a click arrive
+; in the message loop as the label's control id; plain labels send no
+; notification at all.
+; $url: the address to open. $y: the row position. $prefix: text shown before
+; the address ('' = the configured repository prefix, see SetLanguage).
+Func _CreateRepoLink($url, $y = 36, $prefix = '')
+	If $prefix = '' Then $prefix = $g_linkRepoPrefix
+	Local $prefixLabel = GUICtrlCreateLabel($prefix, 8, $y, 496, $g_linkRowH)
 	Local $width = _CtrlTextWidth($prefixLabel, $prefix)
 	If $width <= 0 Then $width = 76
-	GUICtrlSetPos($prefixLabel, 8, $y, $width, 17)
-	Local $label = GUICtrlCreateLabel($url, 8 + $width, $y, 496 - $width, 17, $SS_NOTIFY)
-	GUICtrlSetColor($label, 0x0000CC)
-	GUICtrlSetFont($label, -1, 400, 4) ; 4 = underline
-	GUICtrlSetCursor($label, 32649)    ; 32649 = hand cursor (IDC_HAND)
-	GUICtrlSetTip($label, $url & @CRLF & @CRLF & T('Click to open the repository page in your browser', '点击在浏览器中打开仓库页面'))
+	GUICtrlSetPos($prefixLabel, 8, $y, $width, $g_linkRowH)
+	Local $label = GUICtrlCreateLabel($url, 8 + $width, $y, 496 - $width, $g_linkRowH, $SS_NOTIFY)
+	GUICtrlSetColor($label, $g_linkColor)
+	GUICtrlSetFont($label, -1, 400, $g_linkUnderline)
+	GUICtrlSetCursor($label, $g_linkCursor)
+	GUICtrlSetTip($label, $url & @CRLF & @CRLF & $g_linkRepoTip)
+	; Register the link: one configuration record per live link.
+	Local $n = UBound($g_linkRegistry)
+	ReDim $g_linkRegistry[$n + 1][2]
+	$g_linkRegistry[$n][0] = $label
+	$g_linkRegistry[$n][1] = $url
 	Return $label
+EndFunc
+
+; Dispatch a GUI message against the link registry: when $msg is the control
+; id of a registered link, open its URL. Returns True when the message was a
+; link click, so callers can skip their own handling. Every window message
+; loop and pump hook calls this instead of comparing control ids by hand.
+Func _HandleLinkClick($msg)
+	Local $i = 0
+	For $i = 0 To UBound($g_linkRegistry) - 1
+		If $g_linkRegistry[$i][0] = $msg Then
+			_OpenUrl($g_linkRegistry[$i][1])
+			Return True
+		EndIf
+	Next
+	Return False
+EndFunc
+
+; Drop all registered links. Called when a window that owns links is closed,
+; so the registry only ever holds the links currently on screen.
+Func _ClearLinkRegistry()
+	ReDim $g_linkRegistry[0][2]
 EndFunc
 
 ; Open a link in the default browser. Used by every clickable address in the
@@ -493,7 +547,7 @@ Func ShowCheck($checkFunc)
 	$g_checkForm = GUICreate('GitUpdater - ' & $name, $g_winW, $g_winH)
 	$g_checkTitleLabel = GUICtrlCreateLabel('', 8, 10, 496, 17)
 	GUICtrlSetFont($g_checkTitleLabel, 10, 600)
-	$g_checkRepoLabel = _CreateRepoLink($g_softwareUrl)
+	_CreateRepoLink($g_softwareUrl)
 	$g_checkCurrentLabel = GUICtrlCreateLabel('', 8, 60, 496, 17)
 	$g_checkVersionCtrl = GUICtrlCreateLabel('', 8, 84, 496, 17)
 	$g_checkNotesLabel = GUICtrlCreateLabel(T('Release notes:', '更新说明：'), 8, 112, 496, 17)
@@ -535,33 +589,24 @@ Func ShowCheck($checkFunc)
 
 		; --force skips the confirmation and continues right away, as before.
 		If $g_force And $state = 'ok' Then
-			$g_pumpGuiHook = ''
-			GUIDelete($g_checkForm)
-			$g_checkForm = 0
+			_CloseCheckWindow()
 			Return 'yes'
 		EndIf
 
 		While True
 			$msg = GUIGetMsg()
 			If $msg <> 0 Then
+				If _HandleLinkClick($msg) Then ContinueLoop
 				Switch $msg
 					Case $GUI_EVENT_CLOSE, $g_checkNoButton, $g_checkCloseButton
-						$g_pumpGuiHook = ''
-						GUIDelete($g_checkForm)
-						$g_checkForm = 0
+						_CloseCheckWindow()
 						Return 'no'
 					Case $g_checkYesButton
-						$g_pumpGuiHook = ''
-						GUIDelete($g_checkForm)
-						$g_checkForm = 0
+						_CloseCheckWindow()
 						Return 'yes'
 					Case $g_checkSettingsButton
-						$g_pumpGuiHook = ''
-						GUIDelete($g_checkForm)
-						$g_checkForm = 0
+						_CloseCheckWindow()
 						Return 'settings'
-					Case $g_checkRepoLabel
-						_OpenUrl($g_softwareUrl)
 					Case $g_checkRetryButton
 						ShowCheckBusy()
 						ExitLoop
@@ -569,6 +614,15 @@ Func ShowCheck($checkFunc)
 			EndIf
 		WEnd
 	WEnd
+EndFunc
+
+; Close the check window: stop the pump hook, destroy the window and drop its
+; registered links. Used by every exit path of ShowCheck.
+Func _CloseCheckWindow()
+	$g_pumpGuiHook = ''
+	GUIDelete($g_checkForm)
+	$g_checkForm = 0
+	_ClearLinkRegistry()
 EndFunc
 
 ; Shown when the configured file name was not found but a close candidate
@@ -586,7 +640,7 @@ Func ConfirmAsset($configured, $resolved, $matched, $score, $version, $notes, $a
 	Local $lblMatched = GUICtrlCreateLabel(T('Closest file: ', '最接近的文件：') & $matched, 8, 124, 496, 17)
 	Local $lblScore = GUICtrlCreateLabel(T('Similarity: ', '相似度：') & Round($score) & ' %', 8, 146, 496, 17)
 	; The repository address is clickable and opens the repository page.
-	Local $repoLabel = _CreateRepoLink($g_softwareUrl, 168)
+	_CreateRepoLink($g_softwareUrl, 168)
 	GUICtrlSetColor($lblConfigured, 0x0000CC)
 	GUICtrlSetFont($lblConfigured, -1, 300)
 	GUICtrlSetColor($lblMatched, 0x0000CC)
@@ -621,9 +675,11 @@ Func ConfirmAsset($configured, $resolved, $matched, $score, $version, $notes, $a
 	While True
 		$msg = GUIGetMsg()
 		If $msg <> 0 Then
+			If _HandleLinkClick($msg) Then ContinueLoop
 			Switch $msg
 				Case $GUI_EVENT_CLOSE, $btnCancel
 					GUIDelete($form)
+					_ClearLinkRegistry()
 					Return 'no'
 				Case $btnDownload
 					$picked = -1
@@ -656,6 +712,7 @@ Func ConfirmAsset($configured, $resolved, $matched, $score, $version, $notes, $a
 						EndIf
 					EndIf
 					GUIDelete($form)
+					_ClearLinkRegistry()
 					Return 'yes'
 				Case $chkPick
 					; Enable the list and turn it white only while ticked;
@@ -669,9 +726,8 @@ Func ConfirmAsset($configured, $resolved, $matched, $score, $version, $notes, $a
 					EndIf
 				Case $btnSettings
 					GUIDelete($form)
+					_ClearLinkRegistry()
 					Return 'settings'
-				Case $repoLabel
-					_OpenUrl($g_softwareUrl)
 			EndSwitch
 		EndIf
 	WEnd

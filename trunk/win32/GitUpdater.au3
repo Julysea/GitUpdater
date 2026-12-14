@@ -102,7 +102,6 @@ Global $g_force = False
 Global $g_installPath = ''
 Global $g_downloadFile = ''
 Global $g_statusForm = 0
-Global $g_statusRepoLabel = 0        ; Clickable repository URL link in the status window
 Global $g_statusDescription = 0
 Global $g_statusCompleteLabel = 0
 Global $g_statusCompleteValue = 0
@@ -355,6 +354,7 @@ Func Main()
 			LogW('Update deferred by user: ' & $g_downloadFile)
 			GUIDelete($g_statusForm)
 			$g_statusForm = 0
+			_ClearLinkRegistry()
 			CleanUpDownload()
 			okExit()
 		EndIf
@@ -372,6 +372,7 @@ Func Main()
 	If Not ProcessDownload($g_downloadFile, $g_installPath, $effectiveVersion) Then
 		FatalError(T('Could not process the downloaded file:', '无法处理下载的文件：') & @CRLF & $g_downloadFile)
 		GUIDelete($g_statusForm)
+		_ClearLinkRegistry()
 		CleanUpDownload()
 		okExit()
 	EndIf
@@ -399,6 +400,7 @@ Func Main()
 	EndIf
 	WaitForStatusClose()
 	GUIDelete($g_statusForm)
+	_ClearLinkRegistry()
 	okExit()
 EndFunc
 

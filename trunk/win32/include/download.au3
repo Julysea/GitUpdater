@@ -52,7 +52,7 @@ Func DownloadProgress($received, $total)
 	EndIf
 
 	$msg = GUIGetMsg()
-	If $msg = $g_statusRepoLabel Then _OpenUrl($g_softwareUrl)
+	_HandleLinkClick($msg)
 	If $msg = $GUI_EVENT_CLOSE Or $msg = $g_statusCloseButton Then
 		LogW('Download canceled')
 		$g_downloadCanceled = True
@@ -113,7 +113,7 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 	$fileLabel = GUICtrlCreateLabel(T('File: ', '文件：') & StringRegExpReplace($g_downloadFile, '^.*[\\/]', ''), 8, 32, 496, 17)
 	GUICtrlSetTip($fileLabel, $g_downloadFile)
 	; The repository address is clickable and opens the repository page.
-	$g_statusRepoLabel = _CreateRepoLink($g_softwareUrl, 56)
+	_CreateRepoLink($g_softwareUrl, 56)
 	$g_statusCompleteLabel = GUICtrlCreateLabel($g_tStatusCompleteLabel & $g_tColon, 8, 80, 110, 17)
 	$g_statusCompleteValue = GUICtrlCreateLabel($g_netSegDirectResume ? $g_tResumingLabel : '0 %', 120, 80, 384, 17)
 	$changelogLabel = GUICtrlCreateLabel($g_tStatusChangelogLabel & $g_tColon, 8, 104, 110, 17)
@@ -211,6 +211,7 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 		If $g_downloadCanceled Then
 			GUIDelete($g_statusForm)
 			$g_statusForm = 0
+			_ClearLinkRegistry()
 			; A canceled segmented download keeps its partial file and the
 			; sidecar progress file so the next run can resume it.
 			If $useSegmented Then
@@ -252,6 +253,7 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 	If Not $success Then
 		GUIDelete($g_statusForm)
 		$g_statusForm = 0
+		_ClearLinkRegistry()
 		; A failed segmented download keeps its partial file and the sidecar
 		; progress file so the next run can resume it.
 		If $useSegmented Then
@@ -295,7 +297,7 @@ Func WaitForStatusUpdate()
 		If $msg <> 0 Then
 			If $msg = $GUI_EVENT_CLOSE Or $msg = $g_statusCloseButton Then Return 'close'
 			If $msg = $g_statusUpdateButton Then Return 'update'
-			If $msg = $g_statusRepoLabel Then _OpenUrl($g_softwareUrl)
+			If _HandleLinkClick($msg) Then ContinueLoop
 			If $msg = $g_statusOpenFolderButton Then
 				LogW('Opening install folder: ' & $g_installPath)
 				ShellExecute($g_installPath)
