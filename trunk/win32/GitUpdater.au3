@@ -98,9 +98,11 @@ Global $g_proxyServer = ''
 Global $g_proxyBypass = ''
 
 ; Accelerated download links (built-in GitHub download accelerators).
-; The four built-in accelerators are fixed (see accel.au3); only the custom
-; one is configurable. Default: acceleration off.
+; The four built-in accelerators are fixed (see accel.au3); the settings
+; window picks one of them with a drop-down, and the custom one is
+; configurable. Default: acceleration off.
 Global $g_accelEnabled = 'no'
+Global $g_accelSelected = 'https://gh-proxy.org/'
 Global $g_accelCustomEnabled = 'no'
 Global $g_accelCustom = ''
 

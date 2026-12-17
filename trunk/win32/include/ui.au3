@@ -162,20 +162,21 @@ Func ShowSettings($mode = 'initial')
 	Local $edtProxy = GUICtrlCreateInput($g_proxyServer, 82, 296, 422, 20)
 	Local $hintProxy = GUICtrlCreateLabel(T('Protocol: http:// or socks5://, e.g. socks5://127.0.0.1:1080', '协议：http:// 或 socks5://，例如 socks5://127.0.0.1:1080'), 8, 318, 496, 12)
 	Local $chkAccel = GUICtrlCreateCheckbox(T('Use built-in accelerators for download links (faster downloads)', '使用内置加速代理'), 8, 338, 120, 16)
-	Local $lblLog = GUICtrlCreateLabel(T('Log file:', '日志文件：'), 8, 384, 496, 16)
-	Local $edtLog = GUICtrlCreateInput($g_logFile, 8, 402, 496, 20)
+	Local $lblLog = GUICtrlCreateLabel(T('Log file:', '日志文件：'), 8, 408, 496, 16)
+	Local $edtLog = GUICtrlCreateInput($g_logFile, 8, 426, 496, 20)
 	Local $btnOk = GUICtrlCreateButton($g_tOKButton, 416, 480, 80, 25, $WS_GROUP)
 	Local $btnCancel = GUICtrlCreateButton($g_tCancelButton, 330, 480, 80, 25, $WS_GROUP)
 	Local $btnHelp = GUICtrlCreateButton($g_tHelpButton, 8, 480, 80, 25, $WS_GROUP)
 	Local $msg = 0
 
 	; Accelerator options (always visible, no parent/child relation):
-	;   - "use built-in accelerators" ticked -> the four built-in ones are
-	;     tried in order (listed in the checkbox tooltip);
+	;   - "use built-in accelerators" ticked -> the built-in accelerator
+	;     selected in the drop-down below is used;
 	;   - "custom accelerator" ticked -> only the custom address is tried;
-	;   - both ticked -> the custom one first, then the built-in ones.
+	;   - both ticked -> the custom one first, then the selected built-in one.
 	; The gh-proxy.com link sits on the same row as the checkbox (right of
-	; it); the custom accelerator is below.
+	; it); the drop-down with the four built-in accelerators is on the next
+	; row; the custom accelerator is below that.
 
 	Local $lblAccelSite = GUICtrlCreateLabel($ACCEL_SITE, 150, 338, 144, 17, $SS_NOTIFY)
 	GUICtrlSetColor($lblAccelSite, $g_linkColor)
@@ -186,8 +187,10 @@ Func ShowSettings($mode = 'initial')
 	ReDim $g_linkRegistry[$nLink + 1][2]
 	$g_linkRegistry[$nLink][0] = $lblAccelSite
 	$g_linkRegistry[$nLink][1] = $ACCEL_SITE
-	Local $chkAccelCustom = GUICtrlCreateCheckbox(T('Custom accelerator', '自定义加速代理地址：'), 8, 362, 150, 16)
-	Local $edtAccelCustom = GUICtrlCreateInput($g_accelCustom, 160, 360, 250, 20)
+	Local $cboAccel = GUICtrlCreateCombo('', 8, 360, 200, 200, BitOR($CBS_DROPDOWNLIST, $WS_VSCROLL))
+	GUICtrlSetData($cboAccel, _AccelJoinList($g_accelDefaults), $g_accelSelected)
+	Local $chkAccelCustom = GUICtrlCreateCheckbox(T('Custom accelerator', '自定义加速代理地址：'), 8, 386, 150, 16)
+	Local $edtAccelCustom = GUICtrlCreateInput($g_accelCustom, 160, 384, 250, 20)
 
 	GUICtrlSetColor($hintSoftware, 0x666666)
 	GUICtrlSetColor($hintAsset1, 0x666666)
@@ -202,7 +205,8 @@ Func ShowSettings($mode = 'initial')
 	GUICtrlSetTip($btnHelp, T('Open the help page (help.html) in your browser', '用浏览器打开帮助文件 help.html'))
 	GUICtrlSetTip($chkProxy, T('Unchecked: follow the Windows/IE proxy settings. Checked: use the address below.', '不勾选：跟随 Windows/IE 代理设置；勾选：使用下面的地址。'))
 	GUICtrlSetTip($edtProxy, T('Proxy address. HTTP: http://127.0.0.1:7890 - SOCKS5: socks5://127.0.0.1:1080', '代理地址。HTTP：http://127.0.0.1:7890；SOCKS5：socks5://127.0.0.1:1080'))
-	GUICtrlSetTip($chkAccel, T('Built-in accelerators (tried in order):' & @CRLF & '  https://gh-proxy.org/' & @CRLF & '  https://v4.gh-proxy.org/' & @CRLF & '  https://v6.gh-proxy.org/' & @CRLF & '  https://cdn.gh-proxy.org/', '内置加速代理（按顺序尝试）：' & @CRLF & '  https://gh-proxy.org/' & @CRLF & '  https://v4.gh-proxy.org/' & @CRLF & '  https://v6.gh-proxy.org/' & @CRLF & '  https://cdn.gh-proxy.org/'))
+	GUICtrlSetTip($chkAccel, T('Uses the built-in accelerator selected in the drop-down below (one of the four from gh-proxy.com).', '使用下方下拉框选中的内置加速代理（gh-proxy.com 的四个之一）。'))
+	GUICtrlSetTip($cboAccel, T('The built-in accelerator to use when "use built-in accelerators" is ticked.', '勾选"使用内置加速代理"时使用的内置加速代理。'))
 	GUICtrlSetTip($chkAccelCustom, T('Uses only your own accelerator address (tried first when the built-in option is also ticked). The same format as the built-in ones, e.g. https://gh.example.com/', '只使用自己的加速代理地址（若同时勾选内置加速，则优先尝试）。格式与内置的相同，例如 https://gh.example.com/'))
 	GUICtrlSetTip($edtAccelCustom, T('Custom accelerator address, e.g. https://gh.example.com/', '自定义加速代理地址，例如 https://gh.example.com/'))
 
@@ -215,7 +219,12 @@ Func ShowSettings($mode = 'initial')
 	If $g_deleteDownloaded = 'yes' Then GUICtrlSetState($chkDelete, $GUI_CHECKED)
 	If $g_stripRoot = 'yes' Then GUICtrlSetState($chkStrip, $GUI_CHECKED)
 	If $g_autoUpdate = 'yes' Then GUICtrlSetState($chkAuto, $GUI_CHECKED)
-	If $g_accelEnabled = 'yes' Then GUICtrlSetState($chkAccel, $GUI_CHECKED)
+	If $g_accelEnabled = 'yes' Then
+		GUICtrlSetState($chkAccel, $GUI_CHECKED)
+		GUICtrlSetState($cboAccel, $GUI_ENABLE)
+	Else
+		GUICtrlSetState($cboAccel, $GUI_DISABLE)
+	EndIf
 	If $g_accelCustomEnabled = 'yes' Then
 		GUICtrlSetState($chkAccelCustom, $GUI_CHECKED)
 		GUICtrlSetState($edtAccelCustom, $GUI_ENABLE)
@@ -242,6 +251,12 @@ Func ShowSettings($mode = 'initial')
 						GUICtrlSetState($edtProxy, $GUI_ENABLE)
 					Else
 						GUICtrlSetState($edtProxy, $GUI_DISABLE)
+					EndIf
+				Case $chkAccel
+					If GUICtrlRead($chkAccel) = $GUI_CHECKED Then
+						GUICtrlSetState($cboAccel, $GUI_ENABLE)
+					Else
+						GUICtrlSetState($cboAccel, $GUI_DISABLE)
 					EndIf
 				Case $chkAccelCustom
 					If GUICtrlRead($chkAccelCustom) = $GUI_CHECKED Then
@@ -271,6 +286,7 @@ Func ShowSettings($mode = 'initial')
 						$g_binPath = StringStripWS(GUICtrlRead($edtBinPath), 3)
 						$g_logFile = StringStripWS(GUICtrlRead($edtLog), 3)
 						$g_accelEnabled = CheckboxValue($chkAccel)
+						$g_accelSelected = GUICtrlRead($cboAccel)
 						$g_accelCustomEnabled = CheckboxValue($chkAccelCustom)
 						$g_accelCustom = _AccelNormalize(GUICtrlRead($edtAccelCustom))
 

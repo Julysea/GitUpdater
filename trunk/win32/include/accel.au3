@@ -6,27 +6,48 @@
 ; prefixed with an accelerator address, e.g.
 ;   https://gh-proxy.org/https://github.com/owner/repo/releases/download/v1/file.zip
 ; The two options ("use built-in accelerators" and "custom accelerator") are
-; independent: ticked built-in only -> the four built-in ones; ticked custom
-; only -> just the custom one; both ticked -> the custom one first, then the
-; built-in ones. The accelerators are tried in order and the download falls
-; back to the direct URL when every accelerator fails.
+; independent: ticked built-in only -> the built-in accelerator selected in
+; the settings drop-down; ticked custom only -> just the custom one; both
+; ticked -> the custom one first, then the selected built-in one. The
+; accelerators are tried in order and the download falls back to the direct
+; URL when every accelerator fails.
 ;
 ; This is independent of the connection proxy (ProxyMode/ProxyServer): the
 ; accelerator only rewrites the URL, and the configured proxy (system or
 ; manual) is still used for the connection itself, so both can be active at
 ; the same time.
 ;
-; The four built-in accelerators are fixed and read-only; only the custom
-; accelerator can be added by the user. The accelerators come from
-; https://gh-proxy.com/ (shown as a clickable link in the settings window).
+; The four built-in accelerators are fixed and read-only; the settings window
+; picks one of them with a drop-down, and the custom accelerator can be added
+; by the user. The accelerators come from https://gh-proxy.com/ (shown as a
+; clickable link in the settings window).
 ; ---------------------------------------------------------------------------
 
 ; Website of the accelerator service (shown as a clickable link).
 Global Const $ACCEL_SITE = 'https://gh-proxy.com/'
 
-; The four built-in accelerators, tried in this order. Fixed and read-only:
-; the settings window lists them in a "?" tooltip and never modifies them.
+; The four built-in accelerators. Fixed and read-only: the settings window
+; lists them in a drop-down and never modifies them.
 Global $g_accelDefaults[4] = ['https://gh-proxy.org/', 'https://v4.gh-proxy.org/', 'https://v6.gh-proxy.org/', 'https://cdn.gh-proxy.org/']
+
+; True when $addr is one of the four built-in accelerators.
+Func _AccelIsKnown($addr)
+	For $i = 0 To UBound($g_accelDefaults) - 1
+		If $g_accelDefaults[$i] = $addr Then Return True
+	Next
+	Return False
+EndFunc
+
+; Join an array of accelerator addresses into the pipe-separated string
+; GUICtrlSetData expects for a combo box.
+Func _AccelJoinList($list)
+	Local $s = ''
+	For $i = 0 To UBound($list) - 1
+		If $s <> '' Then $s &= '|'
+		$s &= $list[$i]
+	Next
+	Return $s
+EndFunc
 
 ; Normalize an accelerator address: trim, add a missing scheme, make sure it
 ; ends with a single '/'. Returns '' when the result is empty.
@@ -47,12 +68,12 @@ EndFunc
 
 ; Build the list of accelerators to try, in order. The two options are
 ; independent and have no parent/child relation: only "use built-in" ticked
-; uses the four built-in accelerators; only "custom" ticked uses just the
-; custom accelerator; both ticked uses the custom one first, then the built-in
-; ones. An empty list (neither ticked) means no acceleration.
+; uses the built-in accelerator selected in the settings drop-down; only
+; "custom" ticked uses just the custom accelerator; both ticked uses the
+; custom one first, then the selected built-in one. An empty list (neither
+; ticked) means no acceleration.
 Func _AccelBuildList()
 	Local $list[0]
-	Local $i = 0
 	If $g_accelCustomEnabled = 'yes' Then
 		Local $custom = _AccelNormalize($g_accelCustom)
 		If $custom <> '' Then
@@ -61,10 +82,10 @@ Func _AccelBuildList()
 		EndIf
 	EndIf
 	If $g_accelEnabled = 'yes' Then
-		For $i = 0 To UBound($g_accelDefaults) - 1
-			ReDim $list[UBound($list) + 1]
-			$list[UBound($list) - 1] = $g_accelDefaults[$i]
-		Next
+		Local $sel = $g_accelSelected
+		If Not _AccelIsKnown($sel) Then $sel = $g_accelDefaults[0]
+		ReDim $list[UBound($list) + 1]
+		$list[UBound($list) - 1] = $sel
 	EndIf
 	Return $list
 EndFunc

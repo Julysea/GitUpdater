@@ -61,6 +61,18 @@ Func DownloadProgress($received, $total)
 	Return True
 EndFunc
 
+; Pump hook for the HEAD probe (see _AccelHeadRequest): the status window's
+; Cancel button (or X) sets $g_netAbort, which stops the probe loop inside
+; _NetHeadRequest. Without this hook, clicks during the probe would be
+; consumed by the pump and ignored.
+Func _ProbePumpHook($msg)
+	If $msg = $GUI_EVENT_CLOSE Or $msg = $g_statusCloseButton Then
+		LogW('Download canceled')
+		$g_downloadCanceled = True
+		$g_netAbort = True
+	EndIf
+EndFunc
+
 ; Human-readable speed: "  ·  3.2 MB/s", or '' while the speed is unknown.
 Func FormatSpeed($bytesPerSec)
 	If $bytesPerSec <= 0 Then Return ''
@@ -98,6 +110,7 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 	Local $attempt = 0
 	Local $maxAttempts = 1
 	Local $success = False
+	Local $msg = 0
 
 	If $remoteSize < 0 Then $remoteSize = 0
 
@@ -147,7 +160,22 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 	; that will actually be downloaded.
 	Local $useSegmented = False
 	If $g_downloadSegments > 1 Then
+		; Let the status window's Cancel button (or X) stop the probe: the
+		; hook sets $g_netAbort, which _NetHeadRequest's pump loop checks.
+		$g_netAbort = False
+		$g_pumpGuiHook = '_ProbePumpHook'
 		Local $rangeOk = _AccelHeadRequest($assetUrl)
+		$g_pumpGuiHook = ''
+		If $g_downloadCanceled Then
+			GUIDelete($g_statusForm)
+			$g_statusForm = 0
+			_ClearLinkRegistry()
+			; Keep a resumed partial file (and its progress file) for a later
+			; run; a fresh download has no file to clean up.
+			If Not ($g_netSegDirectResume And FileExists($g_downloadFile)) Then CleanUpDownload(True)
+			okExit()
+			Return False
+		EndIf
 		If Not @error And $rangeOk Then
 			If $remoteSize <= 0 And $g_netHeadSize > 0 Then
 				$remoteSize = $g_netHeadSize
@@ -188,7 +216,20 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 			LogW('Retrying download (' & $attempt & '/' & $maxAttempts & ')')
 			GUICtrlSetData($g_statusDescription, $g_tStatusDownloadLabel & StringFormat(T(' (retry %d): ', '（重试 %d）：'), $attempt - 1))
 			If Not $segResume Then GUICtrlSetData($g_statusCompleteValue, '0 %')
-			Sleep(2000)
+			; Interruptible wait: pump GUI messages so Cancel works during the
+			; retry pause (a plain Sleep would ignore clicks for 2 seconds).
+			Local $waitEnd = TimerInit()
+			While TimerDiff($waitEnd) < 2000
+				$msg = GUIGetMsg()
+				_HandleLinkClick($msg)
+				If $msg = $GUI_EVENT_CLOSE Or $msg = $g_statusCloseButton Then
+					LogW('Download canceled')
+					$g_downloadCanceled = True
+					ExitLoop
+				EndIf
+				Sleep(100)
+			WEnd
+			If $g_downloadCanceled Then ExitLoop
 		EndIf
 
 		; Only delete the partial file when not resuming from it.
@@ -252,6 +293,21 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 			LogW('Next attempt will resume from the partial file')
 		EndIf
 	Next
+
+	; Canceled during the retry pause (the wait loop above): leave the same
+	; way as a cancel detected inside the transfer.
+	If $g_downloadCanceled Then
+		GUIDelete($g_statusForm)
+		$g_statusForm = 0
+		_ClearLinkRegistry()
+		If $useSegmented Then
+			LogW('Keeping the partial file for a later resume: ' & $g_downloadFile)
+		Else
+			CleanUpDownload(True)
+		EndIf
+		okExit()
+		Return False
+	EndIf
 
 	If Not $success Then
 		GUIDelete($g_statusForm)

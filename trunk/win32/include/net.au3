@@ -696,6 +696,9 @@ Func _NetHeadRequest($url)
 		If DllStructGetData($tRunning, 1) = 0 Then ExitLoop
 		DllCall($g_curlDll, 'int', 'curl_multi_poll', 'ptr', $hMulti, 'ptr', 0, 'uint', 0, 'int', 100, 'ptr', 0)
 		_NetPumpGui()
+		; The status window's Cancel button (or X) must also stop the probe,
+		; otherwise clicks during the probe are consumed and ignored.
+		If $g_netAbort Then ExitLoop
 	WEnd
 
 	; Read the per-handle result.
@@ -715,6 +718,10 @@ Func _NetHeadRequest($url)
 	$status = DllStructGetData($tCode, 1)
 
 	DllCall($g_curlDll, 'none', 'curl_easy_cleanup', 'ptr', $hCurl)
+
+	; Canceled by the user (Cancel button / X during the probe): report it as
+	; a cancellation so the caller stops instead of falling back to a download.
+	If $g_netAbort Then Return SetError(9, $status, False)
 
 	If $rc <> 0 Then
 		$g_netLastError = DllStructGetData($tErr, 1)
