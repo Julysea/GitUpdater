@@ -19,6 +19,13 @@ Func LoadSettings()
 	$g_proxyServer = StringStripWS(IniRead($g_iniFile, 'Internet', 'ProxyServer', $g_proxyServer), 3)
 	$g_proxyBypass = StringStripWS(IniRead($g_iniFile, 'Internet', 'ProxyBypass', $g_proxyBypass), 3)
 
+	; Accelerated download links (built-in GitHub download accelerators).
+	$g_accelEnabled = StringLower(StringStripWS(IniRead($g_iniFile, 'Internet', 'AccelEnabled', $g_accelEnabled), 3))
+	If $g_accelEnabled <> 'yes' And $g_accelEnabled <> 'no' Then $g_accelEnabled = 'no'
+	$g_accelCustomEnabled = StringLower(StringStripWS(IniRead($g_iniFile, 'Internet', 'AccelCustomEnabled', $g_accelCustomEnabled), 3))
+	If $g_accelCustomEnabled <> 'yes' And $g_accelCustomEnabled <> 'no' Then $g_accelCustomEnabled = 'no'
+	$g_accelCustom = StringStripWS(IniRead($g_iniFile, 'Internet', 'AccelCustom', $g_accelCustom), 3)
+
 	$g_stripRoot = IniRead($g_iniFile, 'Extract', 'StripRootFolder', $g_stripRoot)
 	$g_deleteDownloaded = IniRead($g_iniFile, 'Extract', 'DeleteDownloadedFiles', $g_deleteDownloaded)
 	$g_binPath = IniRead($g_iniFile, 'Extract', 'BinPath', $g_binPath)
@@ -44,6 +51,9 @@ Func SaveSettings()
 	IniWrite($g_iniFile, 'Internet', 'ProxyMode', $g_proxyMode)
 	IniWrite($g_iniFile, 'Internet', 'ProxyServer', $g_proxyServer)
 	IniWrite($g_iniFile, 'Internet', 'ProxyBypass', $g_proxyBypass)
+	IniWrite($g_iniFile, 'Internet', 'AccelEnabled', $g_accelEnabled)
+	IniWrite($g_iniFile, 'Internet', 'AccelCustomEnabled', $g_accelCustomEnabled)
+	IniWrite($g_iniFile, 'Internet', 'AccelCustom', $g_accelCustom)
 
 	IniWrite($g_iniFile, 'Extract', 'StripRootFolder', $g_stripRoot)
 	IniWrite($g_iniFile, 'Extract', 'DeleteDownloadedFiles', $g_deleteDownloaded)

@@ -142,9 +142,12 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 	; Probe the server for Range support once before the retry loop. When the
 	; size is unknown (e.g. release-note links), the HEAD response also
 	; provides the Content-Length so segmented download can still be used.
+	; With acceleration enabled the probe goes through the first accelerator
+	; (falling back to the direct URL), so the Range check matches the URL
+	; that will actually be downloaded.
 	Local $useSegmented = False
 	If $g_downloadSegments > 1 Then
-		Local $rangeOk = _NetHeadRequest($assetUrl)
+		Local $rangeOk = _AccelHeadRequest($assetUrl)
 		If Not @error And $rangeOk Then
 			If $remoteSize <= 0 And $g_netHeadSize > 0 Then
 				$remoteSize = $g_netHeadSize
@@ -202,9 +205,9 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 		$downloadError = 0
 
 		If $useSegmented Then
-			$success = NetDownloadSegmented($assetUrl, $g_downloadFile, $remoteSize, $g_downloadSegments, 'DownloadProgress', $segResume)
+			$success = _AccelTryDownload($assetUrl, $g_downloadFile, $remoteSize, $g_downloadSegments, $segResume, 'DownloadProgress')
 		Else
-			$success = NetDownload($assetUrl, $g_downloadFile, 'DownloadProgress', $remoteSize)
+			$success = _AccelTryDownload($assetUrl, $g_downloadFile, $remoteSize, 1, $segResume, 'DownloadProgress')
 		EndIf
 		$downloadError = @error
 

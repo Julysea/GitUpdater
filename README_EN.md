@@ -32,6 +32,7 @@ It reads the latest release from the release host, downloads the specified relea
 * Process check uses repository name + `.exe` (e.g., `dcupdater.exe`)
 * Anonymous GitHub access, no Token required (the token is only sent to GitHub hosts)
 * Proxy support: follows the Windows/IE system proxy by default, or tick "Use a custom proxy" in the settings window and enter an address. The protocol is detected from the scheme (`http://`, `https://`, `socks5://`, `socks5h://`), e.g. `http://127.0.0.1:7890` or `socks5://127.0.0.1:1080`
+* Accelerated downloads: tick "Use built-in accelerators for download links" to rewrite GitHub download links with built-in GitHub download accelerators (4 nodes from gh-proxy.com, tried in order, falling back to the direct link when all fail) for faster downloads; a custom accelerator can be ticked separately. The two options are independent: built-in only -> the 4 built-in ones; custom only -> just the custom one; both -> the custom one is tried first. Independent of the proxy above (both can be active at the same time); only GitHub downloads are accelerated
 * Networking uses an embedded libcurl (packed into the exe and unpacked to the temp folder at runtime), so no curl or third-party component has to be installed; download progress is exact byte-based and shows the live download speed (e.g. `45 %  ·  3.2 MB/s`)
 * Auto-extracts common archive formats (zip / 7z / rar / tar / tar.gz / tar.bz2 / tar.xz); other formats are downloaded only
 * Built-in Chinese/English support, no external translation files needed
@@ -55,6 +56,7 @@ GitUpdater/
       helpers.au3           ; Path, folder and process helpers
       config.au3            ; Configuration load/save (gitupdater.ini)
       net.au3               ; Network layer (libcurl: release API requests and asset download, proxy)
+      accel.au3             ; Accelerated download links (built-in GitHub download accelerators, custom accelerator)
       http.au3              ; HTTP client wrapper (headers, token, logging)
       json.au3              ; JSON reading
       gitsource.au3         ; Repository URL parsing, host detection and release info
@@ -155,6 +157,9 @@ You can also add `--settings` at startup to reopen the settings window; "Ok" sav
 | `ProxyMode` | `system` | `system` follows the Windows/IE proxy settings; `manual` uses `ProxyServer`; `none` connects directly. The settings checkbox maps to `manual` / `system` |
 | `ProxyServer` | empty | Manual proxy address, protocol detected from the scheme: `http://127.0.0.1:7890`, `socks5://127.0.0.1:1080`, `socks5h://127.0.0.1:1080`; a bare `host:port` is treated as HTTP |
 | `ProxyBypass` | empty | Hosts that skip the proxy, separated by `;` or `,` (e.g. `localhost,127.0.0.1,*.local`); usually left empty |
+| `AccelEnabled` | `no` | `yes`: rewrite GitHub download links with the built-in accelerators (faster downloads); `no`: download directly. The settings checkbox "Use built-in accelerators for download links" |
+| `AccelCustom` | empty | Custom accelerator address (same format as the built-in ones, e.g. `https://gh.example.com/`); used when the custom accelerator checkbox (`AccelCustomEnabled=yes`) is ticked |
+| `AccelCustomEnabled` | `no` | `yes`: use the custom accelerator (independent of `AccelEnabled`; when both are ticked the custom one is tried first); `no`: do not use it |
 
 #### How the proxy works
 
@@ -165,6 +170,17 @@ Every request (release API and asset download) is made by the embedded libcurl, 
 * `socks5://` resolves the host name locally and sends the IP to the proxy; `socks5h://` lets the proxy resolve it, which avoids local DNS poisoning.
 * PAC/auto-config scripts (`AutoConfigURL`) are not supported: one log line is written and the request goes direct. SOCKS5 proxies that require a username/password are not supported.
 * Failures are retried: the release API up to 3 times (transport errors only), downloads according to `DownloadRetries`.
+
+#### How accelerated downloads work
+
+Accelerated downloads are a different thing from the proxy above and do not conflict with it; both can be active at the same time: the proxy decides *how to connect*, the accelerator decides *which address to download from*.
+
+* With an accelerator option ticked, GitHub download links are rewritten to `accelerator address + original link`, e.g. `https://gh-proxy.org/https://github.com/owner/repo/releases/download/v1/file.zip`.
+* "Use built-in accelerators for download links" and "Custom accelerator" are two independent options with no parent/child relation: tick built-in only -> the 4 predefined accelerators are used; tick custom only -> only the custom one is used; tick both -> both are used and the custom one is tried first.
+* The 4 built-in accelerators (`gh-proxy.org`, `v4.gh-proxy.org`, `v6.gh-proxy.org`, `cdn.gh-proxy.org`) come from [gh-proxy.com](https://gh-proxy.com/), are fixed and read-only (listed in a "?" tooltip in the settings window), and are tried in order; when all of them fail the download falls back to the direct link.
+* Only GitHub download links are accelerated; Gitea/Forgejo/GitLab downloads are unaffected and stay direct.
+* Release API requests (update checks) do not go through the accelerators; they still use the proxy settings above.
+* The accelerator only rewrites the download link; the connection itself still uses the configured proxy (system or custom), so both can be active at the same time.
 
 ### `[Extract]`
 

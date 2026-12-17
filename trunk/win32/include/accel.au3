@@ -1,0 +1,149 @@
+#include-once
+; ---------------------------------------------------------------------------
+; Accelerated download links (built-in GitHub download accelerators)
+;
+; When enabled in the settings window, GitHub release download URLs are
+; prefixed with an accelerator address, e.g.
+;   https://gh-proxy.org/https://github.com/owner/repo/releases/download/v1/file.zip
+; The two options ("use built-in accelerators" and "custom accelerator") are
+; independent: ticked built-in only -> the four built-in ones; ticked custom
+; only -> just the custom one; both ticked -> the custom one first, then the
+; built-in ones. The accelerators are tried in order and the download falls
+; back to the direct URL when every accelerator fails.
+;
+; This is independent of the connection proxy (ProxyMode/ProxyServer): the
+; accelerator only rewrites the URL, and the configured proxy (system or
+; manual) is still used for the connection itself, so both can be active at
+; the same time.
+;
+; The four built-in accelerators are fixed and read-only; only the custom
+; accelerator can be added by the user. The accelerators come from
+; https://gh-proxy.com/ (shown as a clickable link in the settings window).
+; ---------------------------------------------------------------------------
+
+; Website of the accelerator service (shown as a clickable link).
+Global Const $ACCEL_SITE = 'https://gh-proxy.com/'
+
+; The four built-in accelerators, tried in this order. Fixed and read-only:
+; the settings window lists them in a "?" tooltip and never modifies them.
+Global $g_accelDefaults[4] = ['https://gh-proxy.org/', 'https://v4.gh-proxy.org/', 'https://v6.gh-proxy.org/', 'https://cdn.gh-proxy.org/']
+
+; Normalize an accelerator address: trim, add a missing scheme, make sure it
+; ends with a single '/'. Returns '' when the result is empty.
+Func _AccelNormalize($p)
+	Local $s = StringStripWS($p, 3)
+	If $s = '' Then Return ''
+	If Not StringRegExp($s, '(?i)^https?://') Then $s = 'https://' & $s
+	$s = StringRegExpReplace($s, '/+$', '') & '/'
+	Return $s
+EndFunc
+
+; True for github.com and its subdomains (the accelerators only proxy
+; GitHub, so other hosts are downloaded directly).
+Func _AccelIsGithubUrl($url)
+	Local $host = UrlHost($url)
+	Return IsGithubHost($host)
+EndFunc
+
+; Build the list of accelerators to try, in order. The two options are
+; independent and have no parent/child relation: only "use built-in" ticked
+; uses the four built-in accelerators; only "custom" ticked uses just the
+; custom accelerator; both ticked uses the custom one first, then the built-in
+; ones. An empty list (neither ticked) means no acceleration.
+Func _AccelBuildList()
+	Local $list[0]
+	Local $i = 0
+	If $g_accelCustomEnabled = 'yes' Then
+		Local $custom = _AccelNormalize($g_accelCustom)
+		If $custom <> '' Then
+			ReDim $list[UBound($list) + 1]
+			$list[UBound($list) - 1] = $custom
+		EndIf
+	EndIf
+	If $g_accelEnabled = 'yes' Then
+		For $i = 0 To UBound($g_accelDefaults) - 1
+			ReDim $list[UBound($list) + 1]
+			$list[UBound($list) - 1] = $g_accelDefaults[$i]
+		Next
+	EndIf
+	Return $list
+EndFunc
+
+; Wrap $url with an accelerator prefix: "https://gh-proxy.org/" & $url.
+Func _AccelWrapUrl($url, $prefix)
+	Return $prefix & $url
+EndFunc
+
+; Download $url to $file, trying the accelerators in order and falling back
+; to the direct URL. $url is the original (unwrapped) download URL.
+; $size/$segments/$resume/$callback are passed to the download functions
+; (see NetDownloadSegmented / NetDownload). Cancellation (error 9) stops
+; immediately and is reported as-is; other failures move on to the next
+; accelerator. Returns True/False with SetError(code, httpStatus) like the
+; underlying download functions.
+Func _AccelTryDownload($url, $file, $size, $segments, $resume, $callback)
+	Local $list = 0
+	Local $i = 0
+	Local $ok = False
+	Local $err = 0
+	Local $status = 0
+	Local $tryUrl = ''
+
+	$list = _AccelBuildList()
+	; Without acceleration (neither option ticked) or for non-GitHub URLs
+	; this is exactly the old behaviour.
+	If UBound($list) = 0 Or Not _AccelIsGithubUrl($url) Then
+		$ok = _AccelRunDownload($url, $file, $size, $segments, $resume, $callback)
+		$err = @error
+		$status = @extended
+		Return SetError($err, $status, $ok)
+	EndIf
+
+	For $i = 0 To UBound($list) - 1
+		$tryUrl = _AccelWrapUrl($url, $list[$i])
+		LogW('Accelerated download attempt ' & ($i + 1) & '/' & UBound($list) & ': ' & $tryUrl)
+		$ok = _AccelRunDownload($tryUrl, $file, $size, $segments, $resume, $callback)
+		$err = @error
+		$status = @extended
+		If $ok Then Return SetError(0, $status, True)
+		; Canceled by the user: keep the partial file and stop, like before.
+		If $err = 9 Then Return SetError(9, $status, False)
+		LogW('[WARN] Accelerator failed (' & $list[$i] & '), error=' & $err)
+	Next
+
+	; Every accelerator failed: fall back to the direct URL.
+	LogW('All accelerators failed, falling back to the direct URL: ' & $url)
+	$ok = _AccelRunDownload($url, $file, $size, $segments, $resume, $callback)
+	$err = @error
+	$status = @extended
+	Return SetError($err, $status, $ok)
+EndFunc
+
+; Run one download attempt (segmented or single) and return its result.
+Func _AccelRunDownload($url, $file, $size, $segments, $resume, $callback)
+	Local $ok = False
+	If $segments > 1 And $size > 0 Then
+		$ok = NetDownloadSegmented($url, $file, $size, $segments, $callback, $resume)
+	Else
+		$ok = NetDownload($url, $file, $callback, $size)
+	EndIf
+	Return $ok
+EndFunc
+
+; Probe Range support / Content-Length for $url through the first available
+; accelerator, falling back to the direct URL. Sets $g_netHeadSize like
+; _NetHeadRequest. Returns True when the probed URL supports Range requests.
+Func _AccelHeadRequest($url)
+	Local $list = 0
+	Local $ok = False
+
+	If _AccelIsGithubUrl($url) Then
+		$list = _AccelBuildList()
+		If UBound($list) > 0 Then
+			$ok = _NetHeadRequest(_AccelWrapUrl($url, $list[0]))
+			If Not @error And $ok Then Return True
+			LogW('[WARN] Accelerator HEAD probe failed (' & $list[0] & '), probing the direct URL')
+		EndIf
+	EndIf
+	Return _NetHeadRequest($url)
+EndFunc

@@ -59,6 +59,19 @@ ProxyServer=
 ; Hosts that skip the proxy, separated by ';' or ',', e.g.
 ; ProxyBypass=localhost;127.0.0.1;*.local
 ProxyBypass=
+; Accelerated download links: rewrite GitHub download URLs with accelerators,
+; tried in order, falling back to the direct URL. Independent of the proxy
+; above (both can be active at the same time); only GitHub downloads are
+; accelerated.
+; yes: use the 4 built-in accelerators (gh-proxy.com); no: do not (default).
+AccelEnabled=no
+; Custom accelerator address (same format as the built-in ones,
+; e.g. https://gh.example.com/).
+AccelCustom=
+; yes: use the custom accelerator above. This option is independent of
+; AccelEnabled: built-in only -> the 4 built-in ones; custom only -> just the
+; custom one; both -> the custom one is tried first.
+AccelCustomEnabled=no
 
 [Extract]
 StripRootFolder=yes

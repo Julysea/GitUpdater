@@ -29,6 +29,8 @@
 ;   include\helpers.au3    path, folder and process helpers
 ;   include\config.au3     gitupdater.ini load/save
 ;   include\net.au3        libcurl GET/download, proxy handling
+;   include\accel.au3      accelerated download links (built-in GitHub
+;                          download accelerators, custom accelerator)
 ;   include\http.au3       HTTP client wrapper (headers, token, logging)
 ;   include\json.au3       minimal JSON reading helpers
 ;   include\gitsource.au3   repository URL, provider detection and release info
@@ -58,6 +60,7 @@
 #include "include\helpers.au3"
 #include "include\config.au3"
 #include "include\net.au3"
+#include "include\accel.au3"
 #include "include\http.au3"
 #include "include\json.au3"
 #include "include\gitsource.au3"
@@ -93,6 +96,13 @@ Global $g_suppressErrors = 'no'
 Global $g_proxyMode = 'system'
 Global $g_proxyServer = ''
 Global $g_proxyBypass = ''
+
+; Accelerated download links (built-in GitHub download accelerators).
+; The four built-in accelerators are fixed (see accel.au3); only the custom
+; one is configurable. Default: acceleration off.
+Global $g_accelEnabled = 'no'
+Global $g_accelCustomEnabled = 'no'
+Global $g_accelCustom = ''
 
 ; Runtime state
 Global $g_lang = 'en'

@@ -33,6 +33,7 @@
   <a href="#binpath">Extract path</a>
   <a href="#archive">Archives</a>
   <a href="#version">Version check</a>
+  <a href="#accel">Accelerated downloads</a>
   <a href="#cli">Command line</a>
   <a href="#ini">Config file</a>
   <a href="#faq">FAQ</a>
@@ -57,6 +58,7 @@
   <tr><td>Delete downloaded archive after extraction</td><td>Deletes the downloaded file after a successful extraction. Download-only mode (non-archive formats) always keeps the file.</td></tr>
   <tr><td>Strip a single root folder from the archive</td><td>When the archive contains exactly one top-level folder, its contents are copied directly into the install folder instead of nesting it.</td></tr>
   <tr><td>Update automatically after the download finishes</td><td>Ticked by default: the download is installed right away. Unticked: the window shows a hint and an <b>Update button</b> when the download finishes; click Update to install, or close the window to keep the file.</td></tr>
+  <tr><td>Use built-in accelerators for download links</td><td>Rewrites GitHub download links with built-in GitHub download accelerators for faster downloads. The 4 built-in accelerators (from <a href="https://gh-proxy.com/" target="_blank">gh-proxy.com</a>) are fixed and read-only (listed in a "?" tooltip), tried in order, falling back to the direct link when all fail. "Custom accelerator" is a separate, independent option: built-in only -> the 4 built-in ones; custom only -> just the custom one; both -> the custom one is tried first. Independent of "Use a custom proxy" (both can be active at the same time); only GitHub downloads are accelerated. See <a href="#accel">Accelerated downloads</a>.</td></tr>
   <tr><td>Extract path in archive</td><td>Extract only one subfolder of the archive; empty means everything. See <a href="#binpath">section 4</a>.</td></tr>
   <tr><td>Log file</td><td>Log path, default <code>gitupdater.log</code> (relative to the exe folder). Empty disables logging.</td></tr>
 </table>
@@ -104,7 +106,22 @@
 <p>Fallback: if no version can be extracted from file names and the tag equals the recorded one, the release id and publish time are compared as well — a republished moving tag (e.g. a new nightly) still triggers an update.</p>
 <p>Use <code>--force</code> to ignore the version check and download again.</p>
 
-<h2 id="cli">7. Command line</h2>
+<h2 id="accel">7. Accelerated downloads</h2>
+<p>With an accelerator option ticked, GitHub download links are rewritten to <code>accelerator address + original link</code>, e.g.:</p>
+<pre>https://gh-proxy.org/https://github.com/owner/repo/releases/download/v1/file.zip</pre>
+<p>"Use built-in accelerators for download links" and "Custom accelerator" are two <b>independent</b> options with no parent/child relation: tick built-in only -> the 4 predefined accelerators are used; tick custom only -> only the custom one is used; tick both -> both are used and the custom one is tried first.</p>
+<p>The 4 built-in accelerators come from <a href="https://gh-proxy.com/" target="_blank">gh-proxy.com</a>, are fixed and read-only (listed in a "?" tooltip in the settings window), and are tried in order; when all of them fail the download falls back to the direct link:</p>
+<table>
+  <tr><th>Accelerator</th><th>Description</th></tr>
+  <tr><td><code>https://gh-proxy.org/</code></td><td>Main site, global high-speed distribution</td></tr>
+  <tr><td><code>https://v4.gh-proxy.org/</code></td><td>Preferred accelerator server, IPv4 only</td></tr>
+  <tr><td><code>https://v6.gh-proxy.org/</code></td><td>Preferred accelerator server, IPv6/IPv4 smart resolution</td></tr>
+  <tr><td><code>https://cdn.gh-proxy.org/</code></td><td>Self-built accelerator node, IPv4 only</td></tr>
+</table>
+<p>Tick "Custom accelerator" and enter your own address (same format as the built-in ones, e.g. <code>https://gh.example.com/</code>) to use your own accelerator; when the built-in option is also ticked, the custom one is tried first.</p>
+<div class="tip">Accelerated downloads are a different thing from "Use a custom proxy" and do not conflict with it; both can be active at the same time: the proxy decides <i>how to connect</i>, the accelerator decides <i>which address to download from</i>. The accelerator only rewrites the download link; the connection itself still uses the configured proxy. Only GitHub downloads are accelerated; Gitea/Forgejo/GitLab downloads are unaffected. The release API requests (update checks) do not go through the accelerators either.</div>
+
+<h2 id="cli">8. Command line</h2>
 <table>
   <tr><th>Argument</th><th>Description</th></tr>
   <tr><td><code>--settings</code></td><td>Open the settings window; OK saves and exits, Cancel exits without saving</td></tr>
@@ -113,7 +130,7 @@
 <pre>GitUpdater.exe --settings
 GitUpdater.exe --force</pre>
 
-<h2 id="ini">8. Config file gitupdater.ini</h2>
+<h2 id="ini">9. Config file gitupdater.ini</h2>
 <p>Located next to <code>GitUpdater.exe</code> and created when settings are saved for the first time. In addition to the settings window items, these keys are supported:</p>
 <table>
   <tr><th>Section / key</th><th>Default</th><th>Description</th></tr>
@@ -126,6 +143,9 @@ GitUpdater.exe --force</pre>
   <tr><td><code>[Internet] ProxyMode</code></td><td><code>system</code></td><td><code>system</code> (follow the Windows/IE proxy, e.g. Clash or v2rayN; checkbox clear in the settings window) / <code>manual</code> (use ProxyServer; checkbox ticked) / <code>none</code> (direct, ini only)</td></tr>
   <tr><td><code>[Internet] ProxyServer</code></td><td>empty</td><td>Manual proxy address; the scheme selects the protocol: <code>http://127.0.0.1:7890</code>, <code>https://...</code>, <code>socks5://127.0.0.1:1080</code>, <code>socks5h://127.0.0.1:1080</code> (socks5h resolves DNS through the proxy); a bare <code>host:port</code> means HTTP; only used when <code>ProxyMode=manual</code></td></tr>
   <tr><td><code>[Internet] ProxyBypass</code></td><td>empty</td><td>Comma- or semicolon-separated addresses that skip the proxy, e.g. <code>localhost;127.0.0.1;*.local</code></td></tr>
+  <tr><td><code>[Internet] AccelEnabled</code></td><td><code>no</code></td><td><code>yes</code> rewrites GitHub download links with the built-in accelerators (faster downloads); <code>no</code> downloads directly. The settings checkbox "Use built-in accelerators for download links"</td></tr>
+  <tr><td><code>[Internet] AccelCustom</code></td><td>empty</td><td>Custom accelerator address (same format as the built-in ones, e.g. <code>https://gh.example.com/</code>); used when the custom accelerator checkbox (<code>AccelCustomEnabled=yes</code>) is ticked</td></tr>
+  <tr><td><code>[Internet] AccelCustomEnabled</code></td><td><code>no</code></td><td><code>yes</code> uses the custom accelerator (independent of <code>AccelEnabled</code>; when both are ticked the custom one is tried first); <code>no</code> does not use it</td></tr>
   <tr><td><code>[Extract] StripRootFolder</code></td><td><code>yes</code></td><td>Strip a single root folder</td></tr>
   <tr><td><code>[Extract] DeleteDownloadedFiles</code></td><td><code>yes</code></td><td>Delete the archive after extraction</td></tr>
   <tr><td><code>[Extract] BinPath</code></td><td>empty</td><td>Extract only the given path from the archive</td></tr>
@@ -145,7 +165,7 @@ GitUpdater.exe --force</pre>
 </table>
 <p>Selection logic: checkbox clear = <code>ProxyMode=system</code>, which reads <code>ProxyEnable</code> / <code>ProxyServer</code> / <code>ProxyOverride</code> from <code>HKCU\...\Internet Settings</code>; when the value is split into <code>http=</code> / <code>https=</code> / <code>socks=</code>, HTTP is preferred and a lone <code>socks=</code> entry is used as <code>socks5h</code>. Checkbox ticked = <code>ProxyMode=manual</code>, using the address you typed. With the Windows proxy disabled nothing is proxied. PAC/auto-config scripts (<code>AutoConfigURL</code>) are not supported: a log line is written and the request goes direct. SOCKS5 proxies requiring a username/password are not supported.</p>
 
-<h2 id="faq">9. FAQ</h2>
+<h2 id="faq">10. FAQ</h2>
 <h3>“Could not read release information”</h3>
 <p>Check network, proxy and the repository URL; the log records the detected provider, the API URL and the HTTP status. When a release has no attached assets and links the files from its notes instead, those links are used automatically. Anonymous GitHub API access is rate limited, so retry later.</p>
 <h3>“No release asset matched the configured file name”</h3>

@@ -143,30 +143,51 @@ EndFunc
 ; displayed in that window instead of inside this dialog.
 Func ShowSettings($mode = 'initial')
 	Local $form = GUICreate(T('GitUpdater Settings', 'GitUpdater 设置'), $g_winW, $g_winH)
-	Local $lblSoftware = GUICtrlCreateLabel(T('Repository URL:', '仓库地址：'), 8, 10, 496, 17)
-	Local $hintSoftware = GUICtrlCreateLabel(T('Example: https://github.com/doublecmd/dcupdater', '示例：https://github.com/doublecmd/dcupdater'), 8, 30, 496, 17)
-	Local $edtSoftware = GUICtrlCreateInput($g_softwareUrl, 8, 50, 496, 21)
-	Local $lblAsset = GUICtrlCreateLabel(T('Asset file:', '资源文件：'), 8, 82, 496, 17)
-	Local $hintAsset1 = GUICtrlCreateLabel(T('Example: dcupdater.zip', '示例：dcupdater.zip'), 8, 102, 496, 17)
-	Local $hintAsset2 = GUICtrlCreateLabel(T('With version: dcupdater-[$ver]-win64.zip ([$ver] has no leading v)', '带版本号：dcupdater-[$ver]-win64.zip（[$ver] 不含开头的 v）'), 8, 120, 496, 17)
-	Local $edtAsset = GUICtrlCreateInput($g_assetFile, 8, 140, 496, 21)
-	Local $chkDelete = GUICtrlCreateCheckbox(T('Delete downloaded archive after extraction', '解压后删除下载的压缩包'), 8, 172, 496, 17)
-	Local $chkStrip = GUICtrlCreateCheckbox(T('Strip a single root folder from the archive', '自动去掉压缩包的单层根目录'), 8, 200, 496, 17)
-	Local $chkAuto = GUICtrlCreateCheckbox(T('Update automatically after the download finishes', '下载完成后自动更新'), 8, 228, 496, 17)
-	Local $lblBinPath = GUICtrlCreateLabel(T('Extract path in archive (empty = all):', '指定释放内容路径（默认为空，表示全部）：'), 8, 256, 496, 17)
-	Local $edtBinPath = GUICtrlCreateInput($g_binPath, 8, 276, 496, 21)
-	Local $lblArchiveHint = GUICtrlCreateLabel(T('Archives: extract automatically; other formats: download only.', '压缩包会自动解压升级；其他格式只下载，不处理。'), 8, 306, 496, 17)
-	Local $lblArchiveFormats = GUICtrlCreateLabel(T('Supported: zip, 7z, rar, tar, tar.gz, tar.bz2, tar.xz', '支持：zip、7z、rar、tar、tar.gz、tar.bz2、tar.xz'), 8, 326, 496, 17)
-	Local $chkProxy = GUICtrlCreateCheckbox(T('Use a custom proxy (unchecked: follow the system proxy)', '使用自定义代理（不勾选则跟随系统代理）'), 8, 354, 496, 17)
-	Local $lblProxyAddr = GUICtrlCreateLabel(T('Proxy address:', '代理地址：'), 8, 380, 70, 17)
-	Local $edtProxy = GUICtrlCreateInput($g_proxyServer, 82, 376, 422, 21)
-	Local $hintProxy = GUICtrlCreateLabel(T('Protocol: http:// or socks5://, e.g. socks5://127.0.0.1:1080', '协议：http:// 或 socks5://，例如 socks5://127.0.0.1:1080'), 8, 402, 496, 13)
-	Local $lblLog = GUICtrlCreateLabel(T('Log file:', '日志文件：'), 8, 422, 496, 17)
-	Local $edtLog = GUICtrlCreateInput($g_logFile, 8, 442, 496, 21)
-	Local $btnOk = GUICtrlCreateButton($g_tOKButton, 416, 478, 80, 25, $WS_GROUP)
-	Local $btnCancel = GUICtrlCreateButton($g_tCancelButton, 330, 478, 80, 25, $WS_GROUP)
-	Local $btnHelp = GUICtrlCreateButton($g_tHelpButton, 8, 478, 80, 25, $WS_GROUP)
+	Local $lblSoftware = GUICtrlCreateLabel(T('Repository URL:', '仓库地址：'), 8, 8, 496, 16)
+	Local $hintSoftware = GUICtrlCreateLabel(T('Example: https://github.com/doublecmd/dcupdater', '示例：https://github.com/doublecmd/dcupdater'), 8, 26, 496, 15)
+	Local $edtSoftware = GUICtrlCreateInput($g_softwareUrl, 8, 43, 496, 20)
+	Local $lblAsset = GUICtrlCreateLabel(T('Asset file:', '资源文件：'), 8, 67, 496, 16)
+	Local $hintAsset1 = GUICtrlCreateLabel(T('Example: dcupdater.zip', '示例：dcupdater.zip'), 8, 85, 496, 15)
+	Local $hintAsset2 = GUICtrlCreateLabel(T('With version: dcupdater-[$ver]-win64.zip ([$ver] has no leading v)', '带版本号：dcupdater-[$ver]-win64.zip（[$ver] 不含开头的 v）'), 8, 101, 496, 15)
+	Local $edtAsset = GUICtrlCreateInput($g_assetFile, 8, 118, 496, 20)
+	Local $chkDelete = GUICtrlCreateCheckbox(T('Delete downloaded archive after extraction', '解压后删除下载的压缩包'), 8, 142, 496, 16)
+	Local $chkStrip = GUICtrlCreateCheckbox(T('Strip a single root folder from the archive', '自动去掉压缩包的单层根目录'), 8, 160, 496, 16)
+	Local $chkAuto = GUICtrlCreateCheckbox(T('Update automatically after the download finishes', '下载完成后自动更新'), 8, 178, 496, 16)
+	Local $lblBinPath = GUICtrlCreateLabel(T('Extract path in archive (empty = all):', '指定释放内容路径（默认为空，表示全部）：'), 8, 198, 496, 16)
+	Local $edtBinPath = GUICtrlCreateInput($g_binPath, 8, 216, 496, 20)
+	Local $lblArchiveHint = GUICtrlCreateLabel(T('Archives: extract automatically; other formats: download only.', '压缩包会自动解压升级；其他格式只下载，不处理。'), 8, 240, 496, 15)
+	Local $lblArchiveFormats = GUICtrlCreateLabel(T('Supported: zip, 7z, rar, tar, tar.gz, tar.bz2, tar.xz', '支持：zip、7z、rar、tar、tar.gz、tar.bz2、tar.xz'), 8, 256, 496, 15)
+	Local $chkProxy = GUICtrlCreateCheckbox(T('Use a custom proxy (unchecked: follow the system proxy)', '使用自定义代理（不勾选则跟随系统代理）'), 8, 276, 496, 16)
+	Local $lblProxyAddr = GUICtrlCreateLabel(T('Proxy address:', '代理地址：'), 8, 298, 70, 16)
+	Local $edtProxy = GUICtrlCreateInput($g_proxyServer, 82, 296, 422, 20)
+	Local $hintProxy = GUICtrlCreateLabel(T('Protocol: http:// or socks5://, e.g. socks5://127.0.0.1:1080', '协议：http:// 或 socks5://，例如 socks5://127.0.0.1:1080'), 8, 318, 496, 12)
+	Local $chkAccel = GUICtrlCreateCheckbox(T('Use built-in accelerators for download links (faster downloads)', '使用内置加速代理'), 8, 338, 120, 16)
+	Local $lblLog = GUICtrlCreateLabel(T('Log file:', '日志文件：'), 8, 384, 496, 16)
+	Local $edtLog = GUICtrlCreateInput($g_logFile, 8, 402, 496, 20)
+	Local $btnOk = GUICtrlCreateButton($g_tOKButton, 416, 480, 80, 25, $WS_GROUP)
+	Local $btnCancel = GUICtrlCreateButton($g_tCancelButton, 330, 480, 80, 25, $WS_GROUP)
+	Local $btnHelp = GUICtrlCreateButton($g_tHelpButton, 8, 480, 80, 25, $WS_GROUP)
 	Local $msg = 0
+
+	; Accelerator options (always visible, no parent/child relation):
+	;   - "use built-in accelerators" ticked -> the four built-in ones are
+	;     tried in order (listed in the checkbox tooltip);
+	;   - "custom accelerator" ticked -> only the custom address is tried;
+	;   - both ticked -> the custom one first, then the built-in ones.
+	; The gh-proxy.com link sits on the same row as the checkbox (right of
+	; it); the custom accelerator is below.
+
+	Local $lblAccelSite = GUICtrlCreateLabel($ACCEL_SITE, 150, 338, 144, 17, $SS_NOTIFY)
+	GUICtrlSetColor($lblAccelSite, $g_linkColor)
+	GUICtrlSetFont($lblAccelSite, -1, 400, $g_linkUnderline)
+	GUICtrlSetCursor($lblAccelSite, $g_linkCursor)
+	GUICtrlSetTip($lblAccelSite, $ACCEL_SITE)
+	Local $nLink = UBound($g_linkRegistry)
+	ReDim $g_linkRegistry[$nLink + 1][2]
+	$g_linkRegistry[$nLink][0] = $lblAccelSite
+	$g_linkRegistry[$nLink][1] = $ACCEL_SITE
+	Local $chkAccelCustom = GUICtrlCreateCheckbox(T('Custom accelerator', '自定义加速代理地址：'), 8, 362, 150, 16)
+	Local $edtAccelCustom = GUICtrlCreateInput($g_accelCustom, 160, 360, 250, 20)
 
 	GUICtrlSetColor($hintSoftware, 0x666666)
 	GUICtrlSetColor($hintAsset1, 0x666666)
@@ -181,6 +202,9 @@ Func ShowSettings($mode = 'initial')
 	GUICtrlSetTip($btnHelp, T('Open the help page (help.html) in your browser', '用浏览器打开帮助文件 help.html'))
 	GUICtrlSetTip($chkProxy, T('Unchecked: follow the Windows/IE proxy settings. Checked: use the address below.', '不勾选：跟随 Windows/IE 代理设置；勾选：使用下面的地址。'))
 	GUICtrlSetTip($edtProxy, T('Proxy address. HTTP: http://127.0.0.1:7890 - SOCKS5: socks5://127.0.0.1:1080', '代理地址。HTTP：http://127.0.0.1:7890；SOCKS5：socks5://127.0.0.1:1080'))
+	GUICtrlSetTip($chkAccel, T('Built-in accelerators (tried in order):' & @CRLF & '  https://gh-proxy.org/' & @CRLF & '  https://v4.gh-proxy.org/' & @CRLF & '  https://v6.gh-proxy.org/' & @CRLF & '  https://cdn.gh-proxy.org/', '内置加速代理（按顺序尝试）：' & @CRLF & '  https://gh-proxy.org/' & @CRLF & '  https://v4.gh-proxy.org/' & @CRLF & '  https://v6.gh-proxy.org/' & @CRLF & '  https://cdn.gh-proxy.org/'))
+	GUICtrlSetTip($chkAccelCustom, T('Uses only your own accelerator address (tried first when the built-in option is also ticked). The same format as the built-in ones, e.g. https://gh.example.com/', '只使用自己的加速代理地址（若同时勾选内置加速，则优先尝试）。格式与内置的相同，例如 https://gh.example.com/'))
+	GUICtrlSetTip($edtAccelCustom, T('Custom accelerator address, e.g. https://gh.example.com/', '自定义加速代理地址，例如 https://gh.example.com/'))
 
 	If $g_proxyMode = 'manual' Then
 		GUICtrlSetState($chkProxy, $GUI_CHECKED)
@@ -191,6 +215,13 @@ Func ShowSettings($mode = 'initial')
 	If $g_deleteDownloaded = 'yes' Then GUICtrlSetState($chkDelete, $GUI_CHECKED)
 	If $g_stripRoot = 'yes' Then GUICtrlSetState($chkStrip, $GUI_CHECKED)
 	If $g_autoUpdate = 'yes' Then GUICtrlSetState($chkAuto, $GUI_CHECKED)
+	If $g_accelEnabled = 'yes' Then GUICtrlSetState($chkAccel, $GUI_CHECKED)
+	If $g_accelCustomEnabled = 'yes' Then
+		GUICtrlSetState($chkAccelCustom, $GUI_CHECKED)
+		GUICtrlSetState($edtAccelCustom, $GUI_ENABLE)
+	Else
+		GUICtrlSetState($edtAccelCustom, $GUI_DISABLE)
+	EndIf
 
 	LogW('Settings opened: ' & $mode)
 	GUISetState(@SW_SHOW, $form)
@@ -198,9 +229,11 @@ Func ShowSettings($mode = 'initial')
 	While True
 		$msg = GUIGetMsg()
 		If $msg <> 0 Then
+			If _HandleLinkClick($msg) Then ContinueLoop
 			Switch $msg
 				Case $GUI_EVENT_CLOSE, $btnCancel
 					GUIDelete($form)
+					_ClearLinkRegistry()
 					Return 'cancel'
 				Case $btnHelp
 					ShowHelp()
@@ -210,11 +243,19 @@ Func ShowSettings($mode = 'initial')
 					Else
 						GUICtrlSetState($edtProxy, $GUI_DISABLE)
 					EndIf
+				Case $chkAccelCustom
+					If GUICtrlRead($chkAccelCustom) = $GUI_CHECKED Then
+						GUICtrlSetState($edtAccelCustom, $GUI_ENABLE)
+					Else
+						GUICtrlSetState($edtAccelCustom, $GUI_DISABLE)
+					EndIf
 				Case $btnOk
 					If StringStripWS(GUICtrlRead($edtSoftware), 3) = '' Or StringStripWS(GUICtrlRead($edtAsset), 3) = '' Then
 						MsgBox($MB_ICONWARNING, 'GitUpdater', T('Please enter the repository URL and asset file.', '请填写仓库地址和资源文件。'))
 					ElseIf GUICtrlRead($chkProxy) = $GUI_CHECKED And StringStripWS(GUICtrlRead($edtProxy), 3) = '' Then
 						MsgBox($MB_ICONWARNING, 'GitUpdater', T('Please enter the proxy address, e.g. http://127.0.0.1:7890 or socks5://127.0.0.1:1080.', '请填写代理地址，例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080。'))
+					ElseIf GUICtrlRead($chkAccelCustom) = $GUI_CHECKED And StringStripWS(GUICtrlRead($edtAccelCustom), 3) = '' Then
+						MsgBox($MB_ICONWARNING, 'GitUpdater', T('Please enter the custom accelerator address, e.g. https://gh.example.com/', '请填写自定义加速代理地址，例如 https://gh.example.com/'))
 					Else
 						$g_softwareUrl = StringStripWS(GUICtrlRead($edtSoftware), 3)
 						$g_assetFile = StringStripWS(GUICtrlRead($edtAsset), 3)
@@ -229,11 +270,15 @@ Func ShowSettings($mode = 'initial')
 						$g_proxyServer = StringStripWS(GUICtrlRead($edtProxy), 3)
 						$g_binPath = StringStripWS(GUICtrlRead($edtBinPath), 3)
 						$g_logFile = StringStripWS(GUICtrlRead($edtLog), 3)
+						$g_accelEnabled = CheckboxValue($chkAccel)
+						$g_accelCustomEnabled = CheckboxValue($chkAccelCustom)
+						$g_accelCustom = _AccelNormalize(GUICtrlRead($edtAccelCustom))
 
 						; 确定 = save and return. The caller decides whether to
 						; check right away or exit.
 						SaveSettings()
 						GUIDelete($form)
+						_ClearLinkRegistry()
 						Return 'ok'
 					EndIf
 			EndSwitch

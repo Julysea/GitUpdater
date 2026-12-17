@@ -32,6 +32,7 @@ GitUpdater 是一个受 [DCUpdater](../dcupdater) 启发的 Windows Releases 更
 * 进程检查使用仓库名 + `.exe`（例如 `dcupdater.exe`）
 * 匿名访问 GitHub，不需要 Token（Token 只会发送给 GitHub 主机）
 * 代理支持：默认跟随 Windows/IE 系统代理，也可在设置窗口勾选“使用自定义代理”填写地址；按地址头自动识别协议（`http://`、`https://`、`socks5://`、`socks5h://`），例如 `http://127.0.0.1:7890`、`socks5://127.0.0.1:1080`
+* 加速下载：可勾选“使用内置加速代理处理下载链接”，用内置的 GitHub 下载加速代理（gh-proxy.com 提供的 4 个节点，按顺序尝试，全部失败时回退直连）改写 GitHub 下载链接，加快下载速度；也可勾选“自定义加速代理”填写自己的地址。两个选项相互独立：只勾内置用内置的 4 个，只勾自定义只用自定义的，都勾则自定义的优先。与上面的代理互不冲突，可同时生效；仅加速 GitHub 下载
 * 网络层使用内嵌的 libcurl（随 exe 打包，运行时释放到临时目录），无需安装 curl 或任何第三方组件；下载进度按实际字节精确显示，并显示实时下载速度（如 `45 %  ·  3.2 MB/s`）
 * 自动解压常用压缩包（zip / 7z / rar / tar / tar.gz / tar.bz2 / tar.xz）；其他格式只下载，不处理
 * 中文/英文内置，不需要外部翻译文件
@@ -55,6 +56,7 @@ GitUpdater/
       helpers.au3           ; 路径/目录/进程辅助函数
       config.au3            ; 配置读写（gitupdater.ini）
       net.au3               ; 网络层（libcurl：Release API 请求与资源下载、代理）
+      accel.au3             ; 加速下载链接（内置 GitHub 下载加速代理、自定义加速代理）
       http.au3              ; HTTP 客户端封装（请求头、Token、日志）
       json.au3              ; JSON 读取
       gitsource.au3         ; 仓库地址解析、平台识别与 Release 信息
@@ -155,6 +157,9 @@ dcupdater-1.5-win64.zip
 | `ProxyMode` | `system` | `system` 跟随 Windows/IE 代理设置；`manual` 使用 `ProxyServer`；`none` 直连。设置窗口的复选框对应 `manual` / `system` |
 | `ProxyServer` | 空 | 手动代理地址，按协议头自动识别：`http://127.0.0.1:7890`、`socks5://127.0.0.1:1080`、`socks5h://127.0.0.1:1080`；省略协议时按 HTTP 处理 |
 | `ProxyBypass` | 空 | 不走代理的地址，用 `;` 或 `,` 分隔（如 `localhost,127.0.0.1,*.local`）；一般留空 |
+| `AccelEnabled` | `no` | `yes`：用内置加速代理改写 GitHub 下载链接（加快下载速度）；`no`：直接下载。设置窗口的“使用内置加速代理处理下载链接”复选框 |
+| `AccelCustom` | 空 | 自定义加速代理地址（格式同内置的，如 `https://gh.example.com/`）；勾选“自定义加速代理”（`AccelCustomEnabled=yes`）时使用 |
+| `AccelCustomEnabled` | `no` | `yes`：使用自定义加速代理（与 `AccelEnabled` 相互独立；两者都勾选时自定义的优先尝试）；`no`：不使用自定义的 |
 
 #### 代理原理
 
@@ -165,6 +170,17 @@ dcupdater-1.5-win64.zip
 * `socks5://` 由本机解析域名后把 IP 交给代理；`socks5h://` 把域名直接交给代理解析，可避开本机 DNS 污染。
 * 不支持 PAC 自动配置脚本（`AutoConfigURL`）：日志记一行提示后直连；不支持需要用户名密码的 SOCKS5 代理。
 * 请求失败会自动重试：Release API 最多 3 次（仅传输层错误），资源下载按 `DownloadRetries`。
+
+#### 加速下载原理
+
+加速下载与上面的代理是两回事，互不冲突，可以同时生效：代理决定“怎么连”，加速代理决定“下载哪个地址”。
+
+* 勾选加速选项后，GitHub 的下载链接会被改写为 `加速代理地址 + 原始链接`，例如 `https://gh-proxy.org/https://github.com/owner/repo/releases/download/v1/file.zip`。
+* “使用内置加速代理处理下载链接”和“自定义加速代理”是两个相互独立的选项，没有隶属关系：只勾选内置的，用预定义的 4 个加速代理；只勾选自定义的，只用自定义的；都勾选，两者都起作用，且自定义的优先尝试。
+* 内置的 4 个加速代理（`gh-proxy.org`、`v4.gh-proxy.org`、`v6.gh-proxy.org`、`cdn.gh-proxy.org`）来自 [gh-proxy.com](https://gh-proxy.com/)，固定不可修改（设置窗口中以“?”提示列出），按顺序依次尝试；全部失败时回退到原始链接直连。
+* 只加速 GitHub 的下载链接；Gitea/Forgejo/GitLab 的下载不受影响，仍直接下载。
+* Release API 请求（检查更新）不走加速代理，仍按上面的代理设置访问。
+* 加速代理只改写下载链接，连接本身仍走上面配置的代理（系统代理或自定义代理），所以两者可以同时生效。
 
 ### `[Extract]`
 
