@@ -199,7 +199,7 @@ dcupdater-1.5-win64.zip
 | `DeleteDownloadedFiles` | `yes` | 压缩包解压成功后删除下载文件；只下载模式会保留文件 |
 | `ExtractMode` | `none` | 提取方式：`none` = 直接全部解压（exe 只下载）；`archive` = 按 `BinPath` 提取压缩包内指定路径；`exe` = 探测并解压 exe 安装包，按 `ExeInnerName` 提取内嵌包。对应设置窗口的勾选框 + 下拉框 + 输入框 |
 | `BinPath` | 空 | `ExtractMode=archive` 时生效：压缩包内要提取的路径（相对于压缩包根目录）。留空表示提取全部内容；填 `BIN` 表示只提取 `BIN` 目录下的内容；填 `foo/bar` 表示提取 `foo/bar` 路径下的内容。分隔符可用 `/` 或 `\`，首尾的斜杠会被忽略（`foo\bar\` 等同于 `foo/bar`） |
-| `ExeInnerName` | 空 | `ExtractMode=exe` 时生效：exe 内嵌包文件名或通配符（如 `app-64.7z`、`*.nupkg`）。留空 = 自动扫描所有已知压缩包类型（`.7z`、`.zip`、`.nupkg`、`.msi`、`.cab` 等） |
+| `ExeInnerName` | `app-64.7z` | `ExtractMode=exe` 时生效：exe 内嵌包文件名或通配符（如 `app-64.7z`、`*.nupkg`）。留空 = 自动扫描所有已知压缩包类型（`.7z`、`.zip`、`.nupkg`、`.msi`、`.cab` 等） |
 | `ExtractExe` | `no` | 旧版键，保留兼容。`ExtractMode` 存在时以 `ExtractMode` 为准 |
 
 ### `[Meta]`

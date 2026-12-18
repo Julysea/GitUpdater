@@ -96,9 +96,9 @@ ExtractMode=none
 ; Empty = extract everything. Example: BIN or foo/bar
 BinPath=
 ; Name or wildcard of the embedded package inside the exe installer
-; (used when ExtractMode=exe). Empty = auto-scan all known archive types.
-; Examples: app-64.7z, *.nupkg
-ExeInnerName=
+; (used when ExtractMode=exe). Default: app-64.7z. Empty = auto-scan all
+; known archive types. Examples: app-64.7z, *.nupkg
+ExeInnerName=app-64.7z
 ; Legacy key, kept for compatibility. ExtractMode above takes precedence.
 ExtractExe=no
 

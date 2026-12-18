@@ -8,6 +8,8 @@ Func SetLanguage()
 
 	$g_lang = 'en'
 	If StringInStr('|0804|1004|0404|0C04|1404|', '|' & $lang & '|') Then $g_lang = 'zh'
+	; Command-line override (--lang=en / --lang=zh) wins over auto-detection.
+	If $g_langOverride = 'en' Or $g_langOverride = 'zh' Then $g_lang = $g_langOverride
 
 	$g_tOKButton = T('&Ok', '确定(&O)')
 	$g_tCancelButton = T('&Cancel', '取消(&C)')
@@ -27,6 +29,10 @@ Func SetLanguage()
 	$g_tUpdateCompleteLabel = T('Update complete', '更新完成')
 	$g_tDownloadCompleteLabel = T('Download complete', '下载完成')
 	$g_tDownloadedHintLabel = T('Downloaded. Click "Update" to install it now.', '已下载完成，点击"更新"立即安装。')
+	$g_tExeNotSupportedHintLabel = T('This exe is not an extractable installer (plain executable); downloaded only, not extracted.', '该 exe 不是可解压的安装包（普通可执行文件），已仅下载，未解压。')
+	$g_tExtractModeLabel = T('Archive handling method', '压缩包处理方式')
+	$g_tExtractModeArchive = T('Archive handling', '压缩包处理')
+	$g_tExtractModeExe = T('Exe archive handling', 'exe 压缩包文件处理')
 	$g_tColon = T(': ', '：')
 
 	; Link configuration (see the "Link configuration" block in ui.au3):

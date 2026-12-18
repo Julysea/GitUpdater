@@ -199,7 +199,7 @@ Accelerated downloads are a different thing from the proxy above and do not conf
 | `DeleteDownloadedFiles` | `yes` | Deletes downloaded files after successful archive extraction; download-only mode keeps the file |
 | `ExtractMode` | `none` | Extract mode: `none` = extract everything directly (exe files are download only); `archive` = extract a specific path inside the archive by `BinPath`; `exe` = probe and extract exe installers, extracting the embedded package by `ExeInnerName`. Corresponds to the checkbox + drop-down + input row in the settings window |
 | `BinPath` | empty | Used when `ExtractMode=archive`: path inside the archive to extract (relative to archive root). Empty means extract all contents; `BIN` means extract only the `BIN` directory; `foo/bar` means extract the `foo/bar` path. Both `/` and `\` work as separators and leading/trailing slashes are ignored (`foo\bar\` is the same as `foo/bar`) |
-| `ExeInnerName` | empty | Used when `ExtractMode=exe`: name or wildcard of the embedded package inside the exe installer (e.g. `app-64.7z`, `*.nupkg`). Empty = auto-scan all known archive types (`.7z`, `.zip`, `.nupkg`, `.msi`, `.cab`, ...) |
+| `ExeInnerName` | `app-64.7z` | Used when `ExtractMode=exe`: name or wildcard of the embedded package inside the exe installer (e.g. `app-64.7z`, `*.nupkg`). Empty = auto-scan all known archive types (`.7z`, `.zip`, `.nupkg`, `.msi`, `.cab`, ...) |
 | `ExtractExe` | `no` | Legacy key, kept for compatibility. `ExtractMode` takes precedence when present |
 
 ### `[Meta]`

@@ -154,16 +154,22 @@ Func ShowSettings($mode = 'initial')
 	Local $chkDelete = GUICtrlCreateCheckbox(T('Delete downloaded archive after extraction', '解压后删除下载的压缩包'), 8, 192, 496, 16)
 	Local $chkStrip = GUICtrlCreateCheckbox(T('Strip a single root folder from the archive', '自动去掉压缩包的单层根目录'), 8, 222, 496, 16)
 	Local $chkAuto = GUICtrlCreateCheckbox(T('Update automatically after the download finishes', '下载完成后自动更新'), 8, 252, 496, 16)
-	Local $chkExe = GUICtrlCreateCheckbox('', 8, 282, 16, 16)
-	Local $cboExtractMode = GUICtrlCreateCombo('', 28, 280, 160, 200, BitOR($CBS_DROPDOWNLIST, $WS_VSCROLL))
-	GUICtrlSetData($cboExtractMode, '压缩包处理|exe文件处理', $g_extractMode = 'exe' ? 'exe文件处理' : '压缩包处理')
+	; Same layout as the other checkbox + drop-down rows: the text is the
+	; checkbox's own label (clicking it toggles the box), and the drop-down
+	; starts at x=150 like the accelerator row. The checkbox width stops
+	; before the drop-down so the two controls do not overlap.
+	Local $chkExe = GUICtrlCreateCheckbox($g_tExtractModeLabel, 8, 282, 138, 16)
+	Local $cboExtractMode = GUICtrlCreateCombo('', 150, 280, 160, 200, BitOR($CBS_DROPDOWNLIST, $WS_VSCROLL))
+	GUICtrlSetData($cboExtractMode, $g_tExtractModeArchive & '|' & $g_tExtractModeExe, $g_extractMode = 'exe' ? $g_tExtractModeExe : $g_tExtractModeArchive)
 	Local $lblExtractPath = GUICtrlCreateLabel('', 8, 312, 496, 16)
 	Local $edtExtractPath = GUICtrlCreateInput('', 8, 330, 496, 20)
 	Local $chkProxy = GUICtrlCreateCheckbox(T('Use a custom proxy', '使用自定义代理'), 8, 360, 120, 16)
 	Local $hintProxy = GUICtrlCreateLabel(T('Protocol: http:// or socks5://', '协议：http:// 或 socks5://'), 130, 362, 200, 14)
 	Local $lblProxyAddr = GUICtrlCreateLabel(T('Proxy address:', '代理地址：'), 8, 390, 70, 16)
 	Local $edtProxy = GUICtrlCreateInput($g_proxyServer, 82, 388, 422, 20)
-	Local $chkAccel = GUICtrlCreateCheckbox(T('Use built-in accelerators for download links (faster downloads)', '使用内置加速代理'), 8, 420, 120, 16)
+	; Width stops before the drop-down (x=150) so the two controls do not
+	; overlap: a wider checkbox would repaint over the drop-down on hover.
+	Local $chkAccel = GUICtrlCreateCheckbox(T('Use built-in accelerators for download links (faster downloads)', '使用内置加速代理'), 8, 420, 138, 16)
 	Local $btnOk = GUICtrlCreateButton($g_tOKButton, 416, 560, 80, 25, $WS_GROUP)
 	Local $btnCancel = GUICtrlCreateButton($g_tCancelButton, 330, 560, 80, 25, $WS_GROUP)
 	Local $btnHelp = GUICtrlCreateButton($g_tHelpButton, 8, 560, 80, 25, $WS_GROUP)
@@ -178,11 +184,11 @@ Func ShowSettings($mode = 'initial')
 	;     selected in the drop-down below is used;
 	;   - "custom accelerator" ticked -> only the custom address is tried;
 	;   - both ticked -> the custom one first, then the selected built-in one.
-	; The gh-proxy.com link sits on the same row as the checkbox (right of
-	; it); the drop-down with the four built-in accelerators is on the next
-	; row; the custom accelerator is below that.
+	; The drop-down with the four built-in accelerators sits on the same row
+	; as the checkbox (right of it); the gh-proxy.com link is to its right;
+	; the custom accelerator is on the next row.
 
-	Local $lblAccelSite = GUICtrlCreateLabel($ACCEL_SITE, 150, 420, 144, 17, $SS_NOTIFY)
+	Local $lblAccelSite = GUICtrlCreateLabel($ACCEL_SITE, 358, 420, 144, 17, $SS_NOTIFY)
 	GUICtrlSetColor($lblAccelSite, $g_linkColor)
 	GUICtrlSetFont($lblAccelSite, -1, 400, $g_linkUnderline)
 	GUICtrlSetCursor($lblAccelSite, $g_linkCursor)
@@ -191,10 +197,12 @@ Func ShowSettings($mode = 'initial')
 	ReDim $g_linkRegistry[$nLink + 1][2]
 	$g_linkRegistry[$nLink][0] = $lblAccelSite
 	$g_linkRegistry[$nLink][1] = $ACCEL_SITE
-	Local $cboAccel = GUICtrlCreateCombo('', 8, 450, 200, 200, BitOR($CBS_DROPDOWNLIST, $WS_VSCROLL))
+	Local $cboAccel = GUICtrlCreateCombo('', 150, 418, 200, 200, BitOR($CBS_DROPDOWNLIST, $WS_VSCROLL))
 	GUICtrlSetData($cboAccel, _AccelJoinList($g_accelDefaults), $g_accelSelected)
-	Local $chkAccelCustom = GUICtrlCreateCheckbox(T('Custom accelerator', '自定义加速代理地址：'), 8, 480, 150, 16)
-	Local $edtAccelCustom = GUICtrlCreateInput($g_accelCustom, 160, 478, 250, 20)
+	; The input starts at x=150, aligned with the two drop-downs above; the
+	; checkbox width stops before it so the controls do not overlap.
+	Local $chkAccelCustom = GUICtrlCreateCheckbox(T('Custom accelerator', '自定义加速代理'), 8, 450, 138, 16)
+	Local $edtAccelCustom = GUICtrlCreateInput($g_accelCustom, 150, 448, 250, 20)
 
 	GUICtrlSetColor($hintSoftware, 0x666666)
 	GUICtrlSetColor($hintAsset1, 0x666666)
@@ -228,8 +236,8 @@ Func ShowSettings($mode = 'initial')
 	; value of the selected mode; switching the dropdown swaps the value.
 	If $g_extractMode <> 'none' Then GUICtrlSetState($chkExe, $GUI_CHECKED)
 	If $g_extractMode = 'exe' Then
-		GUICtrlSetData($cboExtractMode, 'exe文件处理')
-		GUICtrlSetData($lblExtractPath, T('Embedded package name in exe (empty = auto-scan):', 'exe 内嵌包文件名（默认为空，自动扫描）：'))
+		GUICtrlSetData($cboExtractMode, $g_tExtractModeExe)
+		GUICtrlSetData($lblExtractPath, T('Embedded package name in exe (default app-64.7z; empty = auto-scan):', 'exe 内嵌包文件名（默认为 app-64.7z，自动扫描）：'))
 		GUICtrlSetData($edtExtractPath, $g_exeInnerName)
 	Else
 		GUICtrlSetData($lblExtractPath, T('Extract path in archive (empty = all):', '指定释放内容路径（默认为空，表示全部）：'))
@@ -287,9 +295,9 @@ Func ShowSettings($mode = 'initial')
 					Else
 						$g_binPath = $curVal
 					EndIf
-					$curMode = ($selMode = 'exe文件处理') ? 'exe' : 'archive'
+					$curMode = ($selMode = $g_tExtractModeExe) ? 'exe' : 'archive'
 					If $curMode = 'exe' Then
-						GUICtrlSetData($lblExtractPath, T('Embedded package name in exe (empty = auto-scan):', 'exe 内嵌包文件名（默认为空，自动扫描）：'))
+						GUICtrlSetData($lblExtractPath, T('Embedded package name in exe (default app-64.7z; empty = auto-scan):', 'exe 内嵌包文件名（默认为 app-64.7z，自动扫描）：'))
 						GUICtrlSetData($edtExtractPath, $g_exeInnerName)
 					Else
 						GUICtrlSetData($lblExtractPath, T('Extract path in archive (empty = all):', '指定释放内容路径（默认为空，表示全部）：'))

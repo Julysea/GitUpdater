@@ -66,14 +66,74 @@ Func Ensure7Zip()
 EndFunc
 
 ; Probe whether a file is a supported archive/installer using 7-Zip.
-; Returns True when 7z.exe can list the file (exit code 0), False otherwise.
+; Returns True when 7z.exe can list the file as a real archive/installer
+; (exit code 0 and a non-PE type), False otherwise.
+;
+; Note: 7-Zip's built-in PE handler lists ANY PE executable as an archive
+; (Type = PE), but those entries are just raw PE sections (.text, .rdata,
+; .rsrc, ...), not installer payloads. Extracting them would dump garbage
+; into the install directory, so plain PE files are treated as
+; non-extractable (download only).
 Func ProbeArchive($filePath, $sevenZip)
 	If $sevenZip = '' Then Return False
 	If Not FileExists($filePath) Then Return False
 
-	Local $cmd = '"' & $sevenZip & '" l "' & $filePath & '"'
-	Local $rc = RunWait($cmd, '', @SW_HIDE)
-	Return ($rc = 0)
+	; Capture the -slt listing into a temp file. RunWait's @extended is the
+	; reliable exit code (ProcessWaitClose's @extended is not). The whole
+	; command is wrapped in an extra pair of quotes so cmd /c keeps the inner
+	; quotes intact (otherwise the redirection would be mangled).
+	Local $tmpOut = @TempDir & '\gitupdater_probe_' & Random(100000, 999999, 1) & '.txt'
+	Local $cmd = '"' & $sevenZip & '" l -slt "' & $filePath & '" > "' & $tmpOut & '" 2>nul'
+	RunWait(@ComSpec & ' /c "' & $cmd & '"', '', @SW_HIDE)
+	Local $iRc = @extended
+
+	Local $sOut = ''
+	If FileExists($tmpOut) Then
+		$sOut = FileRead($tmpOut)
+		FileDelete($tmpOut)
+	EndIf
+
+	If $iRc <> 0 Then Return False
+
+	; Parse the archive type reported by 7-Zip. If the output could not be
+	; captured, fall back to the exit code only (previous behaviour).
+	Local $aType = StringRegExp($sOut, '(?m)^Type\s*=\s*(.+?)\s*$', 3)
+	If Not IsArray($aType) Then Return True
+	If StringUpper($aType[0]) = 'PE' Then
+		LogW('7-Zip reports plain PE executable (not an installer/archive), skip extraction')
+		Return False
+	EndIf
+	Return True
+EndFunc
+
+; Check whether a directory contains only PE section entries, i.e. the dump
+; 7-Zip produces when it "extracts" a plain PE executable via its PE handler
+; (.text, .rdata, .rsrc, CERTIFICATE, ...). Returns True when every top-level
+; entry is a known PE section name, False otherwise (including an empty dir).
+Func IsPeSectionDump($dir)
+	Local $peNames = StringSplit('.text|.rdata|.data|.pdata|.tls|_rdata|.reloc|.rsrc|.didat|.srdata|certificate', '|', 2)
+	Local $hFind = FileFindFirstFile($dir & '\*')
+	Local $name = ''
+	Local $count = 0
+	Local $peCount = 0
+	Local $i = 0
+	If $hFind = -1 Then Return False
+
+	While True
+		$name = FileFindNextFile($hFind)
+		If @error Then ExitLoop
+		$count += 1
+		For $i = 0 To UBound($peNames) - 1
+			If StringCompare($name, $peNames[$i], 0) = 0 Then
+				$peCount += 1
+				ExitLoop
+			EndIf
+		Next
+	WEnd
+	FileClose($hFind)
+
+	If $count = 0 Then Return False
+	Return ($peCount = $count)
 EndFunc
 
 ; Recursively find files matching a name pattern (supports * wildcard) inside
@@ -140,6 +200,16 @@ Func ExtractExeInstaller($exePath, $tmpDir, $sevenZip)
 	Local $rc = RunWait($cmd, '', @SW_HIDE)
 	If $rc <> 0 Then
 		LogW('[ERROR] Exe first layer extraction failed, exit code=' & $rc)
+		Return False
+	EndIf
+
+	; Defensive check: if the first layer produced only PE section entries
+	; (.text, .rdata, ...), the file is a plain PE executable that 7-Zip
+	; merely "listed" via its PE handler. Abort so the caller treats it as
+	; download-only instead of copying garbage into the install directory.
+	If IsPeSectionDump($tmpDir) Then
+		LogW('[ERROR] First layer contains only PE sections (plain executable), aborting')
+		DirRemove($tmpDir, 1)
 		Return False
 	EndIf
 
@@ -222,6 +292,7 @@ Func ProcessDownload($archive, $destDir, $newTag)
 	Local $ver = StringRegExpReplace($newTag, '^[vVMm]', '')
 
 	$g_didProcess = False
+	$g_exeProbeRejected = False
 
 	If Not FileExists($archive) Then
 		LogW('[ERROR] File not found: ' & $archive)
@@ -242,6 +313,7 @@ Func ProcessDownload($archive, $destDir, $newTag)
 		EndIf
 		If Not ProbeArchive($archive, $sevenZip) Then
 			LogW('Exe probe failed (not a supported archive/installer), download only: ' & $archive)
+			$g_exeProbeRejected = True
 			Return True
 		EndIf
 		LogW('Exe probe succeeded, will extract: ' & $archive)

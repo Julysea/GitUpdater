@@ -86,7 +86,7 @@ Global $g_deleteDownloaded = 'yes'
 Global $g_stripRoot = 'yes'
 Global $g_binPath = ''
 Global $g_extractExe = 'no'
-Global $g_exeInnerName = ''
+Global $g_exeInnerName = 'app-64.7z'
 Global $g_extractMode = 'none'   ; 'none' | 'archive' | 'exe'
 Global $g_autoUpdate = 'yes'
 Global $g_logFile = 'gitupdater.log'
@@ -112,6 +112,7 @@ Global $g_lang = 'en'
 Global $g_repoProvider = ''
 Global $g_lastHttpStatus = 0
 Global $g_force = False
+Global $g_langOverride = ''      ; 'en' / 'zh' from --lang=..., '' = auto-detect
 Global $g_installPath = ''
 Global $g_downloadFile = ''
 Global $g_statusForm = 0
@@ -123,6 +124,7 @@ Global $g_statusOpenFolderButton = 0
 Global $g_statusUpdateButton = 0
 Global $g_statusHintLabel = 0
 Global $g_didProcess = False
+Global $g_exeProbeRejected = False  ; True when the exe probe found a plain executable (download only)
 Global $g_downloadLastPercent = -1
 Global $g_downloadCanceled = False
 Global $g_downloadSpeedTimer = 0        ; TimerInit() of the last speed sample
@@ -163,6 +165,10 @@ Global $g_tStatusChangelogLabel = 'Release notes'
 Global $g_tUpdateCompleteLabel = 'Update complete'
 Global $g_tDownloadCompleteLabel = 'Download complete'
 Global $g_tDownloadedHintLabel = 'Downloaded. Click "Update" to install it now.'
+Global $g_tExeNotSupportedHintLabel = 'This exe is not an extractable installer (plain executable); downloaded only, not extracted.'
+Global $g_tExtractModeLabel = 'Archive handling method'
+Global $g_tExtractModeArchive = 'Archive handling'
+Global $g_tExtractModeExe = 'Exe archive handling'
 Global $g_tColon = ': '
 
 Main()
@@ -208,6 +214,10 @@ Func Main()
 	LogW('******** GitUpdater starting ********')
 
 	If StringInStr($CmdLineRaw, '--force') > 0 Then $g_force = True
+	; --lang=en / --lang=zh forces the UI language (useful for testing the
+	; other language on a system whose display language differs).
+	Local $aLang = StringRegExp($CmdLineRaw, '(?i)--lang=(en|zh)', 1)
+	If IsArray($aLang) Then $g_langOverride = StringLower($aLang[0])
 
 	If Not $firstRun Then LoadSettings()
 	SetLanguage()
@@ -397,6 +407,13 @@ Func Main()
 	EndIf
 	If $g_statusCompleteValue <> 0 Then GUICtrlSetData($g_statusCompleteValue, '100 %')
 	If $g_statusCloseButton <> 0 Then GUICtrlSetData($g_statusCloseButton, $g_tCloseButton)
+
+	; The exe probe found a plain executable (not an extractable installer):
+	; tell the user with a popup that the file was only downloaded.
+	If $g_exeProbeRejected Then
+		MsgBox($MB_ICONINFORMATION, 'GitUpdater', $g_tExeNotSupportedHintLabel)
+	EndIf
+
 	IniWrite($g_iniFile, 'General', 'LastUpdatedVersion', $versionLabel)
 	IniWrite($g_iniFile, 'General', 'LastUpdatedRepo', GetSoftwareName($g_softwareUrl))
 	If $releaseUrl <> '' Then IniWrite($g_iniFile, 'General', 'LastReleaseUrl', $releaseUrl)

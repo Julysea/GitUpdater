@@ -161,7 +161,7 @@ GitUpdater.exe --force</pre>
   <tr><td><code>[Extract] DeleteDownloadedFiles</code></td><td><code>yes</code></td><td>Delete the archive after extraction</td></tr>
   <tr><td><code>[Extract] ExtractMode</code></td><td><code>none</code></td><td>Extract mode: <code>none</code> = extract everything directly (exe download only) / <code>archive</code> = extract by BinPath / <code>exe</code> = probe and extract exe installers. Corresponds to the checkbox + drop-down in the settings window</td></tr>
   <tr><td><code>[Extract] BinPath</code></td><td>empty</td><td>Used when <code>ExtractMode=archive</code>: extract only the given path from the archive</td></tr>
-  <tr><td><code>[Extract] ExeInnerName</code></td><td>empty</td><td>Used when <code>ExtractMode=exe</code>: embedded package name or wildcard inside the exe (e.g. <code>app-64.7z</code>, <code>*.nupkg</code>), empty = auto-scan</td></tr>
+  <tr><td><code>[Extract] ExeInnerName</code></td><td><code>app-64.7z</code></td><td>Used when <code>ExtractMode=exe</code>: embedded package name or wildcard inside the exe (e.g. <code>app-64.7z</code>, <code>*.nupkg</code>), empty = auto-scan</td></tr>
   <tr><td><code>[Extract] ExtractExe</code></td><td><code>no</code></td><td>Legacy key, kept for compatibility; <code>ExtractMode</code> takes precedence when present</td></tr>
 </table>
 <p>At runtime <code>LastUpdatedVersion</code>, <code>LastUpdatedRepo</code> and <code>LastReleaseUrl</code> are written and used for version comparison.</p>
