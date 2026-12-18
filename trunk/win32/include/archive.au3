@@ -67,7 +67,7 @@ EndFunc
 
 ; Probe whether a file is a supported archive/installer using 7-Zip.
 ; Returns True when 7z.exe can list the file as a real archive/installer
-; (exit code 0 and a non-PE type), False otherwise.
+; (exit code 0 and at least one non-PE type), False otherwise.
 ;
 ; Note: 7-Zip's built-in PE handler lists ANY PE executable as an archive
 ; (Type = PE), but those entries are just raw PE sections (.text, .rdata,
@@ -95,14 +95,26 @@ Func ProbeArchive($filePath, $sevenZip)
 
 	If $iRc <> 0 Then Return False
 
-	; Parse the archive type reported by 7-Zip. If the output could not be
+	; Parse the archive types reported by 7-Zip. If the output could not be
 	; captured, fall back to the exit code only (previous behaviour).
 	Local $aType = StringRegExp($sOut, '(?m)^Type\s*=\s*(.+?)\s*$', 3)
 	If Not IsArray($aType) Then Return True
-	If StringUpper($aType[0]) = 'PE' Then
-		LogW('7-Zip reports plain PE executable (not an installer/archive), skip extraction')
+
+	; Nested containers report multiple Type lines (e.g. NSIS: PE + Nsis);
+	; only reject when every type is PE (plain executable).
+	Local $sTypes = ''
+	Local $i = 0
+	Local $bAllPE = True
+	For $i = 0 To UBound($aType) - 1
+		If $sTypes <> '' Then $sTypes &= ', '
+		$sTypes &= $aType[$i]
+		If StringUpper($aType[$i]) <> 'PE' Then $bAllPE = False
+	Next
+	If $bAllPE Then
+		LogW('7-Zip reports plain PE executable (not an installer/archive), skip extraction; types: ' & $sTypes)
 		Return False
 	EndIf
+	LogW('7-Zip probe detected archive type(s): ' & $sTypes)
 	Return True
 EndFunc
 
