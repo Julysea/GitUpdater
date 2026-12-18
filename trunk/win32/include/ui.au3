@@ -214,7 +214,8 @@ Func ShowSettings($mode = 'initial')
 	GUICtrlSetTip($chkAuto, T('Ticked: the download is installed right away. Unticked: after the download the window shows a hint and an Update button; click it to install.', '勾选：下载完成后立即解压安装。不勾选：下载完成后窗口显示提示和"更新"按钮，点击后才安装。'))
 	GUICtrlSetTip($chkExe, T('Ticked: specify how to extract (archive path or exe embedded package). Unticked: extract everything directly; exe files are download only.', '勾选：指定提取方式（压缩包内路径或 exe 内嵌包）。不勾选：直接全部解压；exe 文件只下载不处理。'))
 	GUICtrlSetTip($cboExtractMode, T('Choose the file type to configure: archive or exe installer.', '选择要配置的文件类型：压缩包或 exe 安装包。'))
-	GUICtrlSetTip($edtExtractPath, T('Archive: path inside the archive (empty = all). Exe: name or wildcard of the embedded package (empty = auto-scan).', '压缩包：包内路径（留空 = 全部）。exe：内嵌包文件名或通配符（留空 = 自动扫描）。'))
+	; The tip of $edtExtractPath is dynamic: it follows the mode selected in
+	; the drop-down (see _SetExtractPathTip below). No tip is set here.
 	GUICtrlSetTip($btnHelp, T('Open the help page (help.html) in your browser', '用浏览器打开帮助文件 help.html'))
 	GUICtrlSetTip($chkProxy, T('Unchecked: follow the Windows/IE proxy settings. Checked: use the address below.', '不勾选：跟随 Windows/IE 代理设置；勾选：使用下面的地址。'))
 	GUICtrlSetTip($edtProxy, T('Proxy address. HTTP: http://127.0.0.1:7890 - SOCKS5: socks5://127.0.0.1:1080', '代理地址。HTTP：http://127.0.0.1:7890；SOCKS5：socks5://127.0.0.1:1080'))
@@ -243,6 +244,7 @@ Func ShowSettings($mode = 'initial')
 		GUICtrlSetData($lblExtractPath, T('Extract path in archive (empty = all):', '指定释放内容路径（默认为空，表示全部）：'))
 		GUICtrlSetData($edtExtractPath, $g_binPath)
 	EndIf
+	_SetExtractPathTip($edtExtractPath, $g_extractMode)
 	If $g_extractMode = 'none' Then
 		GUICtrlSetState($cboExtractMode, $GUI_DISABLE)
 		GUICtrlSetState($lblExtractPath, $GUI_DISABLE)
@@ -280,10 +282,12 @@ Func ShowSettings($mode = 'initial')
 						GUICtrlSetState($cboExtractMode, $GUI_ENABLE)
 						GUICtrlSetState($lblExtractPath, $GUI_ENABLE)
 						GUICtrlSetState($edtExtractPath, $GUI_ENABLE)
+						_SetExtractPathTip($edtExtractPath, $curMode)
 					Else
 						GUICtrlSetState($cboExtractMode, $GUI_DISABLE)
 						GUICtrlSetState($lblExtractPath, $GUI_DISABLE)
 						GUICtrlSetState($edtExtractPath, $GUI_DISABLE)
+						GUICtrlSetTip($edtExtractPath, '')
 					EndIf
 				Case $cboExtractMode
 					; Save the current input value into the global of the mode
@@ -303,6 +307,7 @@ Func ShowSettings($mode = 'initial')
 						GUICtrlSetData($lblExtractPath, T('Extract path in archive (empty = all):', '指定释放内容路径（默认为空，表示全部）：'))
 						GUICtrlSetData($edtExtractPath, $g_binPath)
 					EndIf
+					_SetExtractPathTip($edtExtractPath, $curMode)
 				Case $chkProxy
 					If GUICtrlRead($chkProxy) = $GUI_CHECKED Then
 						GUICtrlSetState($edtProxy, $GUI_ENABLE)
@@ -375,6 +380,19 @@ Func ShowSettings($mode = 'initial')
 			EndSwitch
 		EndIf
 	WEnd
+EndFunc
+
+; Tooltip of the extract-path input. Follows the mode selected in the
+; drop-down: 'archive' shows the in-archive path hint, 'exe' shows the
+; embedded-package hint, 'none' (checkbox unticked) clears the tip.
+Func _SetExtractPathTip($ctrl, $mode)
+	If $mode = 'exe' Then
+		GUICtrlSetTip($ctrl, T('Name or wildcard of the embedded package in the exe (empty = auto-scan).', 'exe 内嵌包文件名或通配符（留空 = 自动扫描）。'))
+	ElseIf $mode = 'archive' Then
+		GUICtrlSetTip($ctrl, T('Path inside the archive (empty = all).', '压缩包内路径（留空 = 全部）。'))
+	Else
+		GUICtrlSetTip($ctrl, '')
+	EndIf
 EndFunc
 
 ; Called by the check routine while the check window is visible, so the user
@@ -773,7 +791,15 @@ Func ConfirmAsset($configured, $resolved, $matched, $score, $version, $notes, $a
 	Local $lblVersion = GUICtrlCreateLabel(T('Available: ', '可用版本：') & $version, 8, 58, 496, 17)
 	Local $lblConfigured = GUICtrlCreateLabel(T('Configured file: ', '配置的文件：') & $configured, 8, 80, 496, 17)
 	Local $lblResolved = GUICtrlCreateLabel(T('Looked for: ', '查找的文件：') & $resolved, 8, 102, 496, 17)
-	Local $lblMatched = GUICtrlCreateLabel(T('Closest file: ', '最接近的文件：') & $matched, 8, 124, 496, 17)
+	; Matched asset's size from the release API; '' when unknown.
+	Local $matchedSize = ''
+	For $i = 0 To UBound($assets) - 1
+		If StringLower($assets[$i][0]) = StringLower($matched) Then
+			$matchedSize = FormatFileSize($assets[$i][2])
+			ExitLoop
+		EndIf
+	Next
+	Local $lblMatched = GUICtrlCreateLabel(T('Closest file: ', '最接近的文件：') & $matched & ($matchedSize = '' ? '' : '  (' & $matchedSize & ')'), 8, 124, 496, 17)
 	Local $lblScore = GUICtrlCreateLabel(T('Similarity: ', '相似度：') & Round($score) & ' %', 8, 146, 496, 17)
 	; The repository address is clickable and opens the repository page.
 	_CreateRepoLink($g_softwareUrl, 168)

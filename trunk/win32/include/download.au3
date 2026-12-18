@@ -91,6 +91,29 @@ Func FormatSpeed($bytesPerSec)
 	Return '  ·  ' & Round($value, 1) & ' ' & $unit
 EndFunc
 
+; Human-readable file size ("102.3 MB"), or '' when unknown.
+Func FormatFileSize($bytes)
+	If $bytes <= 0 Then Return ''
+	Local $value = $bytes
+	Local $unit = 'B'
+	If $value >= 1073741824 Then
+		$value /= 1073741824
+		$unit = 'GB'
+	ElseIf $value >= 1048576 Then
+		$value /= 1048576
+		$unit = 'MB'
+	ElseIf $value >= 1024 Then
+		$value /= 1024
+		$unit = 'KB'
+	EndIf
+	Return Round($value, 1) & ' ' & $unit
+EndFunc
+
+; Status window's "File:" line: file name plus size when known.
+Func _FileLabelText($size)
+	Return T('File: ', '文件：') & StringRegExpReplace($g_downloadFile, '^.*[\\/]', '') & ($size > 0 ? '  (' & FormatFileSize($size) & ')' : '')
+EndFunc
+
 ; Reset the speed sampling state (called before each download attempt).
 Func ResetDownloadSpeed()
 	$g_downloadSpeedTimer = 0
@@ -123,7 +146,7 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 	$g_statusDescription = GUICtrlCreateLabel($g_tStatusDownloadLabel & $g_tColon, 8, 8, 110, 17)
 	$versionLabel = GUICtrlCreateLabel($tag, 120, 8, 384, 17)
 	GUICtrlSetTip($versionLabel, $g_downloadFile)
-	$fileLabel = GUICtrlCreateLabel(T('File: ', '文件：') & StringRegExpReplace($g_downloadFile, '^.*[\\/]', ''), 8, 32, 496, 17)
+	$fileLabel = GUICtrlCreateLabel(_FileLabelText($remoteSize), 8, 32, 496, 17)
 	GUICtrlSetTip($fileLabel, $g_downloadFile)
 	; The repository address is clickable and opens the repository page.
 	_CreateRepoLink($g_softwareUrl, 56)
@@ -180,6 +203,8 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 			If $remoteSize <= 0 And $g_netHeadSize > 0 Then
 				$remoteSize = $g_netHeadSize
 				LogW('File size from HEAD request: ' & $remoteSize & ' bytes')
+				; Show the size learned from the HEAD probe.
+				GUICtrlSetData($fileLabel, _FileLabelText($remoteSize))
 			EndIf
 			If $remoteSize > $g_segmentThreshold Then
 				$useSegmented = True
