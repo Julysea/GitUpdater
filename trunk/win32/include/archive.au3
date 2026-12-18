@@ -18,7 +18,194 @@ Func GetArchiveKind($fileName)
 	If StringRight($s, 5) = '.tbz2' Then Return 'tar'
 	If StringRight($s, 4) = '.tbz' Then Return 'tar'
 	If StringRight($s, 4) = '.txz' Then Return 'tar'
+	If StringRight($s, 4) = '.exe' And $g_extractExe = 'yes' Then Return 'exe'
 	Return ''
+EndFunc
+
+; ---------------------------------------------------------------------------
+; Embedded 7-Zip: extract 7z.exe + 7z.dll from the GitUpdater exe into
+; %TEMP%\GitUpdater_7zip\ on first use, so the user does not need to install
+; 7-Zip. Falls back to the system 7-Zip (Find7Zip) when extraction fails.
+; ---------------------------------------------------------------------------
+Global $g_7zipDir = ''          ; Resolved path to the embedded 7-Zip folder
+Global $g_7zipReady = False     ; True once the embedded 7-Zip is extracted
+
+; Ensure the embedded 7-Zip is available. Returns the path to 7z.exe, or ''
+; when neither the embedded copy nor a system 7-Zip can be found.
+Func Ensure7Zip()
+	If $g_7zipReady Then Return $g_7zipDir & '\7z.exe'
+
+	$g_7zipDir = @TempDir & '\GitUpdater_7zip'
+	Local $exePath = $g_7zipDir & '\7z.exe'
+	Local $dllPath = $g_7zipDir & '\7z.dll'
+
+	; Already extracted?
+	If FileExists($exePath) And FileExists($dllPath) Then
+		$g_7zipReady = True
+		Return $exePath
+	EndIf
+
+	; Create the folder and extract the embedded files.
+	DirCreate($g_7zipDir)
+	If Not FileExists($g_7zipDir) Then
+		LogW('[WARN] Could not create 7-Zip folder: ' & $g_7zipDir)
+		Return Find7Zip()
+	EndIf
+
+	FileInstall('lib\7zip\7z.exe', $exePath, 1)
+	FileInstall('lib\7zip\7z.dll', $dllPath, 1)
+
+	If FileExists($exePath) And FileExists($dllPath) Then
+		$g_7zipReady = True
+		LogW('Embedded 7-Zip extracted to: ' & $g_7zipDir)
+		Return $exePath
+	EndIf
+
+	LogW('[WARN] Embedded 7-Zip extraction failed, falling back to system 7-Zip')
+	Return Find7Zip()
+EndFunc
+
+; Probe whether a file is a supported archive/installer using 7-Zip.
+; Returns True when 7z.exe can list the file (exit code 0), False otherwise.
+Func ProbeArchive($filePath, $sevenZip)
+	If $sevenZip = '' Then Return False
+	If Not FileExists($filePath) Then Return False
+
+	Local $cmd = '"' & $sevenZip & '" l "' & $filePath & '"'
+	Local $rc = RunWait($cmd, '', @SW_HIDE)
+	Return ($rc = 0)
+EndFunc
+
+; Recursively find files matching a name pattern (supports * wildcard) inside
+; a directory. Returns an array of full paths, or an empty array.
+Func FindFilesRecursive($dir, $pattern)
+	Local $results = ''
+	Local $hFind = FileFindFirstFile($dir & '\*')
+	Local $name = ''
+	Local $fullPath = ''
+	Local $isDir = 0
+
+	If $hFind = -1 Then Return ''
+
+	While True
+		$name = FileFindNextFile($hFind)
+		If @error Then ExitLoop
+		$fullPath = $dir & '\' & $name
+		$isDir = @extended
+
+		If $isDir Then
+			; Recurse into subdirectory
+			Local $subResults = FindFilesRecursive($fullPath, $pattern)
+			If $subResults <> '' Then
+				If $results = '' Then
+					$results = $subResults
+				Else
+					$results &= '|' & $subResults
+				EndIf
+			EndIf
+		Else
+			; Match against pattern (case-insensitive, supports *)
+			; Convert wildcard pattern to regex: escape regex special chars first,
+			; then replace * with .* (the wildcard we support)
+			Local $regexPattern = StringRegExpReplace($pattern, '([.+\[\](){}^$|?\\])', '\\$1')
+			$regexPattern = StringReplace($regexPattern, '*', '.*')
+			If StringRegExp($name, '(?i)^' & $regexPattern & '$') Then
+				If $results = '' Then
+					$results = $fullPath
+				Else
+					$results &= '|' & $fullPath
+				EndIf
+			EndIf
+		EndIf
+	WEnd
+	FileClose($hFind)
+	Return $results
+EndFunc
+
+; Extract an exe installer: first layer (the exe itself), then any embedded
+; archives found inside. Returns True on success.
+; $exePath: the downloaded exe file
+; $tmpDir: temporary extraction directory (already created)
+; $sevenZip: path to 7z.exe
+Func ExtractExeInstaller($exePath, $tmpDir, $sevenZip)
+	Local $innerName = StringStripWS($g_exeInnerName, 3)
+	Local $filesStr = ''
+	Local $files = 0
+	Local $i = 0
+	Local $extracted = 0
+
+	; First layer: extract the exe itself
+	LogW('Extracting exe first layer: ' & $exePath)
+	Local $cmd = '"' & $sevenZip & '" x -y -o"' & $tmpDir & '" "' & $exePath & '"'
+	Local $rc = RunWait($cmd, '', @SW_HIDE)
+	If $rc <> 0 Then
+		LogW('[ERROR] Exe first layer extraction failed, exit code=' & $rc)
+		Return False
+	EndIf
+
+	; Find embedded archives to extract (second layer)
+	If $innerName <> '' Then
+		; User specified a name pattern: search for it
+		LogW('Searching for embedded archive: ' & $innerName)
+		$filesStr = FindFilesRecursive($tmpDir, $innerName)
+	Else
+		; Auto-scan: find all known archive extensions
+		LogW('Auto-scanning for embedded archives...')
+		Local $exts = '.7z|.zip|.nupkg|.msi|.cab|.tar|.gz|.bz2|.xz|.tgz|.tbz2|.txz'
+		$filesStr = FindFilesRecursive($tmpDir, '*')
+		; Filter by extension
+		Local $filtered = ''
+		If $filesStr <> '' Then
+			Local $allFiles = StringSplit($filesStr, '|', 2)
+			For $i = 0 To UBound($allFiles) - 1
+				Local $ext = StringLower(StringRegExpReplace($allFiles[$i], '^.*\.', '.'))
+				If StringInStr($exts, $ext) > 0 Then
+					If $filtered = '' Then
+						$filtered = $allFiles[$i]
+					Else
+						$filtered &= '|' & $allFiles[$i]
+					EndIf
+				EndIf
+			Next
+		EndIf
+		$filesStr = $filtered
+	EndIf
+
+	If $filesStr = '' Then
+		LogW('No embedded archives found')
+		Return True
+	EndIf
+
+	Local $fileList = StringSplit($filesStr, '|', 2)
+	LogW('Found ' & UBound($fileList) & ' embedded archive(s)')
+
+	; Extract each embedded archive into a subdirectory named after the file
+	For $i = 0 To UBound($fileList) - 1
+		Local $innerFile = $fileList[$i]
+		Local $baseName = StringRegExpReplace($innerFile, '^.*[\\/]', '')
+		Local $baseNameNoExt = StringRegExpReplace($baseName, '\.[^.]+$', '')
+		Local $subDir = $tmpDir & '\' & $baseNameNoExt
+
+		LogW('Extracting embedded archive: ' & $innerFile & ' -> ' & $subDir)
+		DirCreate($subDir)
+		$cmd = '"' & $sevenZip & '" x -y -o"' & $subDir & '" "' & $innerFile & '"'
+		$rc = RunWait($cmd, '', @SW_HIDE)
+		If $rc = 0 Then
+			$extracted += 1
+			; Delete the embedded archive after successful extraction
+			FileDelete($innerFile)
+			LogW('Deleted embedded archive: ' & $innerFile)
+		Else
+			LogW('[WARN] Embedded archive extraction failed (exit code=' & $rc & '): ' & $innerFile)
+		EndIf
+	Next
+
+	If $extracted = 0 Then
+		LogW('[ERROR] No embedded archives could be extracted')
+		Return False
+	EndIf
+
+	Return True
 EndFunc
 
 Func ProcessDownload($archive, $destDir, $newTag)
@@ -46,6 +233,20 @@ Func ProcessDownload($archive, $destDir, $newTag)
 		Return True
 	EndIf
 
+	; For exe files: probe first. If the probe fails, treat as download-only.
+	If $kind = 'exe' Then
+		$sevenZip = Ensure7Zip()
+		If $sevenZip = '' Then
+			LogW('[WARN] 7-Zip not available (embedded or system), exe probe skipped')
+			Return True
+		EndIf
+		If Not ProbeArchive($archive, $sevenZip) Then
+			LogW('Exe probe failed (not a supported archive/installer), download only: ' & $archive)
+			Return True
+		EndIf
+		LogW('Exe probe succeeded, will extract: ' & $archive)
+	EndIf
+
 	DirRemove($tmpDir, 1)
 	If Not DirCreate($tmpDir) Then
 		LogW('[ERROR] Could not create temp folder: ' & $tmpDir)
@@ -63,33 +264,67 @@ Func ProcessDownload($archive, $destDir, $newTag)
 				LogW('[WARN] 7-Zip not found, trying tar for ' & $kind)
 				$cmd = 'tar -xf "' & $archive & '" -C "' & $tmpDir & '"'
 			EndIf
+		Case 'exe'
+			; Exe extraction is handled by ExtractExeInstaller (two layers)
+			If Not ExtractExeInstaller($archive, $tmpDir, $sevenZip) Then
+				LogW('[ERROR] Exe extraction failed: ' & $archive)
+				DirRemove($tmpDir, 1)
+				Return False
+			EndIf
+			; After exe extraction, the content is in subdirectories of tmpDir.
+			; Skip the normal extraction step and go directly to copy logic.
+			$srcDir = $tmpDir
+			If $g_stripRoot = 'yes' Then
+				$root = FindSingleRoot($tmpDir)
+				If $root <> '' Then $srcDir = $root
+			EndIf
+			; For exe, we need to find the actual app directory (where the main exe is)
+			; The embedded archives were extracted into subdirs like "app-64\"
+			; We need to locate the directory containing the target executable
+			Local $appDir = FindAppDir($tmpDir)
+			If $appDir <> '' Then
+				$srcDir = $appDir
+				LogW('Found app directory: ' & $appDir)
+			Else
+				; No app directory found: remove NSIS shell files so they
+				; don't get copied to the install directory.
+				LogW('[WARN] App directory not found, cleaning shell files')
+				CleanExeShellFiles($tmpDir)
+			EndIf
 		Case Else
 			$cmd = 'tar -xf "' & $archive & '" -C "' & $tmpDir & '"'
 	EndSwitch
 
-	LogW('Extracting (' & $kind & '): ' & $cmd)
-	$rc = RunWait($cmd, $destDir, @SW_HIDE)
-	If @error <> 0 Or $rc <> 0 Then
-		LogW('[ERROR] Extraction failed, @error=' & @error & ', exit code=' & $rc)
-		DirRemove($tmpDir, 1)
-		Return False
-	EndIf
-
-	; Locate the configured path inside the extracted archive
-	If $g_binPath <> '' Then
-		$binDir = FindPathInArchive($tmpDir, $g_binPath)
-		If $binDir <> '' Then
-			$srcDir = $binDir
-			LogW('Using configured path: ' & $binDir)
-		Else
-			LogW('[WARN] Configured path not found in archive: ' & $g_binPath & ' (extracting all)')
+	; Skip extraction for exe (already done by ExtractExeInstaller)
+	If $kind <> 'exe' Then
+		LogW('Extracting (' & $kind & '): ' & $cmd)
+		$rc = RunWait($cmd, $destDir, @SW_HIDE)
+		If @error <> 0 Or $rc <> 0 Then
+			LogW('[ERROR] Extraction failed, @error=' & @error & ', exit code=' & $rc)
+			DirRemove($tmpDir, 1)
+			Return False
 		EndIf
 	EndIf
-	If $binDir = '' Then
-		$srcDir = $tmpDir
-		If $g_stripRoot = 'yes' Then
-			$root = FindSingleRoot($tmpDir)
-			If $root <> '' Then $srcDir = $root
+
+	; Locate the configured path inside the extracted archive.
+	; For exe the source directory was already resolved above (FindAppDir),
+	; so skip this block to avoid overwriting it.
+	If $kind <> 'exe' Then
+		If $g_binPath <> '' Then
+			$binDir = FindPathInArchive($tmpDir, $g_binPath)
+			If $binDir <> '' Then
+				$srcDir = $binDir
+				LogW('Using configured path: ' & $binDir)
+			Else
+				LogW('[WARN] Configured path not found in archive: ' & $g_binPath & ' (extracting all)')
+			EndIf
+		EndIf
+		If $binDir = '' Then
+			$srcDir = $tmpDir
+			If $g_stripRoot = 'yes' Then
+				$root = FindSingleRoot($tmpDir)
+				If $root <> '' Then $srcDir = $root
+			EndIf
 		EndIf
 	EndIf
 
@@ -277,5 +512,134 @@ Func Find7Zip()
 	EndIf
 
 	Return ''
+EndFunc
+
+; Find the application directory inside the extracted exe installer.
+; Looks for a directory containing the main executable (matching the repo name
+; or any .exe that is not an uninstaller). Returns the directory path, or ''
+; if not found.
+Func FindAppDir($tmpDir)
+	Local $hFind = FileFindFirstFile($tmpDir & '\*')
+	Local $name = ''
+	Local $fullPath = ''
+	Local $isDir = 0
+	Local $bestDir = ''
+	Local $bestScore = 0
+
+	; Derive the expected exe name from the tag/repo
+	Local $expectedExe = ''
+	If $g_processName <> '' Then $expectedExe = StringLower($g_processName)
+
+	While True
+		$name = FileFindNextFile($hFind)
+		If @error Then ExitLoop
+		$fullPath = $tmpDir & '\' & $name
+		$isDir = @extended
+
+		If $isDir Then
+			; Check if this directory contains a main exe
+			Local $exeFound = FindMainExe($fullPath, $expectedExe)
+			If $exeFound <> '' Then
+				; Score: prefer directories that contain the expected exe
+				Local $score = 1
+				If $expectedExe <> '' And StringInStr(StringLower($exeFound), $expectedExe) > 0 Then
+					$score = 10
+				EndIf
+				If $score > $bestScore Then
+					$bestScore = $score
+					$bestDir = $fullPath
+				EndIf
+			EndIf
+		EndIf
+	WEnd
+	FileClose($hFind)
+
+	Return $bestDir
+EndFunc
+
+; Find the main executable in a directory. Returns the full path, or ''.
+; Skips uninstallers and helper exes.
+Func FindMainExe($dir, $expectedExe)
+	Local $hFind = FileFindFirstFile($dir & '\*.exe')
+	Local $name = ''
+	Local $fullPath = ''
+	Local $best = ''
+	Local $bestSize = 0
+
+	If $hFind = -1 Then Return ''
+
+	While True
+		$name = FileFindNextFile($hFind)
+		If @error Then ExitLoop
+		$fullPath = $dir & '\' & $name
+
+		; Skip uninstallers
+		If StringInStr(StringLower($name), 'uninstall') > 0 Then ContinueLoop
+		If StringInStr(StringLower($name), 'unins') > 0 Then ContinueLoop
+
+		; Prefer the expected exe name
+		If $expectedExe <> '' And StringLower($name) = $expectedExe Then
+			FileClose($hFind)
+			Return $fullPath
+		EndIf
+
+		; Otherwise prefer the largest exe (usually the main app)
+		Local $size = FileGetSize($fullPath)
+		If $size > $bestSize Then
+			$bestSize = $size
+			$best = $fullPath
+		EndIf
+	WEnd
+	FileClose($hFind)
+
+	Return $best
+EndFunc
+
+; Remove NSIS/Inno shell files from the temp directory after exe extraction.
+; These are installer scaffolding ($R0 uninstaller, $PLUGINSDIR plugins,
+; icons, etc.) that must not end up in the install directory.
+Func CleanExeShellFiles($tmpDir)
+	Local $shellDirs = StringSplit('$R0|$PLUGINSDIR', '|', 2)
+	Local $shellFiles = StringSplit('uninstall.exe|unins000.exe|unins000.dat|unins000.exe.mui', '|', 2)
+	Local $hFind = FileFindFirstFile($tmpDir & '\*')
+	Local $name = ''
+	Local $fullPath = ''
+	Local $isDir = 0
+	Local $i = 0
+	If $hFind = -1 Then Return
+	While True
+		$name = FileFindNextFile($hFind)
+		If @error Then ExitLoop
+		$fullPath = $tmpDir & '\' & $name
+		$isDir = @extended
+		If $isDir Then
+			For $i = 0 To UBound($shellDirs) - 1
+				If $name = $shellDirs[$i] Then
+					DirRemove($fullPath, 1)
+					LogW('Removed shell directory: ' & $name)
+					ExitLoop
+				EndIf
+			Next
+		Else
+			For $i = 0 To UBound($shellFiles) - 1
+				If StringLower($name) = $shellFiles[$i] Then
+					FileDelete($fullPath)
+					LogW('Removed shell file: ' & $name)
+					ExitLoop
+				EndIf
+			Next
+			; Also remove unins* files (Inno Setup uninstaller remnants)
+			If StringRegExp($name, '(?i)^unins') Then
+				FileDelete($fullPath)
+				LogW('Removed shell file: ' & $name)
+			EndIf
+			; Remove icon files that are installer remnants
+			If StringRegExp($name, '(?i)\.ico$') Then
+				FileDelete($fullPath)
+				LogW('Removed shell file: ' & $name)
+			EndIf
+		EndIf
+	WEnd
+	FileClose($hFind)
 EndFunc
 

@@ -21,17 +21,7 @@ Func FatalError($msg)
 	ShowLinkMessage('GitUpdater', $msg)
 EndFunc
 
-Func NetworkError($msg)
-	LogW('[ERROR] ' & $msg)
-	If $g_suppressErrors <> 'yes' Then ShowLinkMessage('GitUpdater', $msg)
-EndFunc
-
 Func okExit()
-	LogW('******** Exiting script ********')
-	Exit
-EndFunc
-
-Func CancelExit()
 	LogW('******** Exiting script ********')
 	Exit
 EndFunc

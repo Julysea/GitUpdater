@@ -29,9 +29,11 @@
 ; GitUpdater does not start the target application after updating.
 ; Archives are extracted automatically (zip, 7z, rar, tar, tar.gz,
 ; tar.bz2, tar.xz). Other files are downloaded only and kept.
+; exe installers can be probed and extracted as well (see ExtractMode
+; below); 7-Zip is embedded in GitUpdater.exe for this, no installation
+; needed.
 
 [General]
-LogFile=gitupdater.log
 ; yes: install the download right away after it finishes (default).
 ; no: after the download the status window shows a hint and an Update
 ; button; click it to install, or close the window to keep the file.
@@ -83,10 +85,22 @@ AccelCustomEnabled=no
 [Extract]
 StripRootFolder=yes
 DeleteDownloadedFiles=yes
+; Extract mode: how the downloaded file is processed.
+;   none    = extract everything directly (archives); exe files are download only
+;   archive = extract a specific path inside the archive (BinPath below)
+;   exe     = probe and extract exe installers (NSIS, Inno, MSI, SFX, etc.);
+;             the embedded package name is ExeInnerName below (empty = auto-scan)
+; In the settings window this is the checkbox + drop-down + input row.
+ExtractMode=none
+; Path inside the archive to extract (used when ExtractMode=archive).
+; Empty = extract everything. Example: BIN or foo/bar
 BinPath=
-
-[Error]
-SupressInetRead=no
+; Name or wildcard of the embedded package inside the exe installer
+; (used when ExtractMode=exe). Empty = auto-scan all known archive types.
+; Examples: app-64.7z, *.nupkg
+ExeInnerName=
+; Legacy key, kept for compatibility. ExtractMode above takes precedence.
+ExtractExe=no
 
 [Meta]
 ConfigVersion=1

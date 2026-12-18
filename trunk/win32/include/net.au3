@@ -14,8 +14,6 @@
 
 ; Result of the last transfer.
 Global $g_netStatus = 0       ; HTTP status code (0 when no response)
-Global $g_netReceived = 0     ; bytes written
-Global $g_netTotal = 0        ; Content-Length, or the caller's fallback
 Global $g_netLastError = ''   ; libcurl error text
 
 ; libcurl state.
@@ -330,8 +328,6 @@ Func _NetTransfer($url, $headers, $file, $callback = '', $fallbackTotal = 0)
 	Local $canceled = False
 
 	$g_netStatus = 0
-	$g_netReceived = 0
-	$g_netTotal = 0
 	$g_netLastError = ''
 	$g_curlReceived = 0
 	$g_curlTotal = 0
@@ -472,8 +468,6 @@ Func _NetTransfer($url, $headers, $file, $callback = '', $fallbackTotal = 0)
 	$g_curlProgressFunc = ''
 
 	$g_netStatus = $status
-	$g_netReceived = $g_curlReceived
-	$g_netTotal = $g_curlTotal
 
 	If $canceled Or $rc = $CURLE_ABORTED_BY_CALLBACK Then Return SetError(9, $status, False)
 	If $rc <> 0 Then

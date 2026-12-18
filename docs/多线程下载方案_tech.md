@@ -16,6 +16,7 @@
 |------|------|
 | `include/net.au3` | 新增分段传输函数、Range 探测、预分配、辅助函数 |
 | `include/download.au3` | `DownloadAsset()` 中按条件选择分段或单连接 |
+| `include/accel.au3` | 加速代理集成：`_AccelHeadRequest()`（Range 探测经加速代理）、`_AccelTryDownload()`（下载尝试经加速代理，见下文"加速代理集成"） |
 | `GitUpdater.au3` | 新增全局变量 `$g_downloadSegments`、`$g_segmentThreshold` |
 | `include/config.au3` | `LoadSettings()` 读取新配置 |
 | `gitupdater.ini.example` | 文档化新配置 |
@@ -114,6 +115,15 @@ CreateFile 用 CREATE_ALWAYS + GENERIC_WRITE，**共享模式设为读写共享*
 - 条件：`$g_downloadSegments > 1` 且 Range 探测通过 且 `$remoteSize > $g_segmentThreshold`。
 - 满足 → 调 `NetDownloadSegmented`；否则 → 调现有 `NetDownload`。
 - **`$remoteSize <= 0`（API 未返回 size，如 release notes 链接）时**，用 HEAD 探测得到的 Content-Length 补全后再判断；HEAD 也拿不到大小时才回退单连接。
+
+### 11a. 加速代理集成（accel.au3）
+
+启用加速下载后，分段下载的两个入口都改走 accel.au3 的包装函数，加速代理对分段/单连接透明：
+
+- **Range 探测**：`DownloadAsset()` 调 `_AccelHeadRequest($url)` 而不是直接调 `_NetHeadRequest`。GitHub 链接且加速选项勾选时，先用加速列表第一个地址探测（Range 支持与 Content-Length 都来自加速代理的响应）；探测失败回退直连探测。这样"探测的 URL"和"实际下载的 URL"一致。
+- **下载尝试**：`DownloadAsset()` 调 `_AccelTryDownload($url, $file, $size, $segments, $resume, $callback)`。该函数按 `_AccelBuildList()` 的顺序逐个加速代理尝试（自定义优先、其次下拉框选中的内置代理），全部失败回退直连；内部按 `$segments > 1` 且 `$size > 0` 选择 `NetDownloadSegmented` 或 `NetDownload`。
+- **取消语义不变**：加速代理尝试中用户取消（error 9）立即停止并原样上报，不再尝试下一个加速代理；部分文件与进度文件保留，续传逻辑不受影响。
+- 未启用加速（两个选项都没勾）或非 GitHub 链接时，`_AccelTryDownload` / `_AccelHeadRequest` 退化为直接调 `NetDownloadSegmented` / `NetDownload` / `_NetHeadRequest`，行为与集成前完全一致。
 
 ### 12. 下载后校验
 

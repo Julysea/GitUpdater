@@ -22,6 +22,7 @@ GitUpdater 是一个受 [DCUpdater](../dcupdater) 启发的 Windows Releases 更
 * 检查最多持续 10 秒：超时会在窗口中显示超时原因，可重试；检查过程中点"关闭"或窗口右上角的叉可立即中断并退出
 * 设置窗口只有"确定"和"取消"两个按钮：点"确定"保存并返回上一层，点"取消"或关闭窗口不保存并返回上一层；首次运行和 `--settings` 下，两者都直接退出程序
 * 下载进度、失败自动重试、更新说明
+* 分段并行下载：大文件（默认超过 10 MB）自动分成多段（默认 4 段）并行下载，速度更快；服务器不支持 Range 或文件较小时自动用单连接
 * 断点续传：分段下载中断（取消、失败、崩溃、重启）后自动从断点继续；重试不从头下载，下次启动直接恢复未完成的下载，无需重新检查仓库
 * 确认窗口显示更新内容，只有点"是"才开始更新
 * 点"否"或关闭窗口不会更新
@@ -30,11 +31,12 @@ GitUpdater 是一个受 [DCUpdater](../dcupdater) 启发的 Windows Releases 更
 * 不自动启动被更新的软件
 * 安装目录固定为 `GitUpdater.exe` 所在目录
 * 进程检查使用仓库名 + `.exe`（例如 `dcupdater.exe`）
-* 匿名访问 GitHub，不需要 Token（Token 只会发送给 GitHub 主机）
+* 匿名访问 GitHub，不需要 Token
 * 代理支持：默认跟随 Windows/IE 系统代理，也可在设置窗口勾选“使用自定义代理”填写地址；按地址头自动识别协议（`http://`、`https://`、`socks5://`、`socks5h://`），例如 `http://127.0.0.1:7890`、`socks5://127.0.0.1:1080`
-* 加速下载：可勾选“使用内置加速代理处理下载链接”，用内置的 GitHub 下载加速代理（gh-proxy.com 提供的 4 个节点，按顺序尝试，全部失败时回退直连）改写 GitHub 下载链接，加快下载速度；也可勾选“自定义加速代理”填写自己的地址。两个选项相互独立：只勾内置用内置的 4 个，只勾自定义只用自定义的，都勾则自定义的优先。与上面的代理互不冲突，可同时生效；仅加速 GitHub 下载
+* 加速下载：可勾选“使用内置加速代理处理下载链接”，并在下拉框中选择 1 个内置的 GitHub 下载加速代理（gh-proxy.com 提供的 4 个节点）改写 GitHub 下载链接，加快下载速度，失败时回退直连；也可勾选“自定义加速代理”填写自己的地址。两个选项相互独立：只勾内置用下拉框选中的那个，只勾自定义只用自定义的，都勾则自定义的优先。与上面的代理互不冲突，可同时生效；仅加速 GitHub 下载
 * 网络层使用内嵌的 libcurl（随 exe 打包，运行时释放到临时目录），无需安装 curl 或任何第三方组件；下载进度按实际字节精确显示，并显示实时下载速度（如 `45 %  ·  3.2 MB/s`）
 * 自动解压常用压缩包（zip / 7z / rar / tar / tar.gz / tar.bz2 / tar.xz）；其他格式只下载，不处理
+* 可选解压 exe 安装包（NSIS、Inno Setup、MSI、SFX 等）：用 7-Zip 探测并解压，内嵌压缩包自动释放；7-Zip 已内置在 exe 中，无需安装
 * 中文/英文内置，不需要外部翻译文件
 * 设置窗口带“帮助”按钮，用默认浏览器打开帮助页；中英文帮助页编译时内嵌在 exe 内，按系统界面语言自动选择，首次使用时释放到临时目录，不额外产生文件（exe 旁放 `help_zh.html` / `help_en.html` 可覆盖内置版本）
 * 日志文件
@@ -48,6 +50,7 @@ GitUpdater/
   README_EN.md
   build.ps1                 ; 构建脚本（清理 build/、编译、输出 GitUpdater.exe）
   gitupdater.ico            ; Application icon
+  docs/                     ; 设计与实现文档（含 tech 文档）
   trunk/win32/
     GitUpdater.au3          ; 入口脚本（全局变量、Main）
     include/                ; 按功能拆分的模块
@@ -55,18 +58,22 @@ GitUpdater/
       log.au3               ; 日志、错误提示、退出
       helpers.au3           ; 路径/目录/进程辅助函数
       config.au3            ; 配置读写（gitupdater.ini）
-      net.au3               ; 网络层（libcurl：Release API 请求与资源下载、代理）
+      net.au3               ; 网络层（libcurl：Release API 请求与资源下载、代理、分段下载与断点续传）
       accel.au3             ; 加速下载链接（内置 GitHub 下载加速代理、自定义加速代理）
-      http.au3              ; HTTP 客户端封装（请求头、Token、日志）
+      http.au3              ; HTTP 客户端封装（请求头、日志）
       json.au3              ; JSON 读取
       gitsource.au3         ; 仓库地址解析、平台识别与 Release 信息
       assets.au3            ; 资源文件名匹配
       download.au3          ; 下载与进度窗口
-      archive.au3           ; 解压与文件安装
+      archive.au3           ; 解压与文件安装（含 exe 安装包探测解压、内置 7-Zip）
       ui.au3                ; 设置/确认/状态窗口
-    lib/                    ; 内嵌的 libcurl（编译时打包进 exe，运行时释放到 %TEMP%）
-      libcurl-x64.dll
+    lib/                    ; 内嵌的第三方组件（编译时打包进 exe，运行时释放到 %TEMP%）
+      libcurl-x64.dll       ; 网络层（libcurl）
       LICENSE-curl.txt
+      7zip/                 ; 内置 7-Zip（exe 安装包探测解压用，首次使用时释放）
+        7z.exe
+        7z.dll
+        LICENSE-7zip.txt
     help_zh.html            ; 中文帮助页源码，编译时内嵌进 exe（显示时释放到 %TEMP%）
     help_en.html            ; 英文帮助页源码，编译时内嵌进 exe（按系统界面语言选择）
     gitupdater.ini.example  ; Configuration example
@@ -143,7 +150,6 @@ dcupdater-1.5-win64.zip
 
 | 键 | 默认值 | 说明 |
 | --- | --- | --- |
-| `LogFile` | `gitupdater.log` | 日志文件路径；留空则关闭日志 |
 | `AutoUpdate` | `yes` | `yes`：下载完成后立即解压安装；`no`：下载完成后窗口显示提示和"更新"按钮，点"更新"才安装，直接关闭窗口则保留下载的文件 |
 
 ### `[Internet]`
@@ -154,10 +160,13 @@ dcupdater-1.5-win64.zip
 | `AssetFile` | 空 | **必填**，发布资源文件名；支持 `[$ver]` / `[$tag]` 占位符 |
 | `UserAgent` | `GitUpdater/1.0` | 发布站点 API 请求的 User-Agent |
 | `DownloadRetries` | `2` | 下载失败后的重试次数（总尝试次数 = 重试次数 + 1） |
+| `DownloadSegments` | `4` | 分段并行下载的分段数；`1` = 禁用分段（单连接下载） |
+| `SegmentThreshold` | `10485760` | 小于此字节数（默认 10 MB）的文件不分段，始终单连接下载 |
 | `ProxyMode` | `system` | `system` 跟随 Windows/IE 代理设置；`manual` 使用 `ProxyServer`；`none` 直连。设置窗口的复选框对应 `manual` / `system` |
 | `ProxyServer` | 空 | 手动代理地址，按协议头自动识别：`http://127.0.0.1:7890`、`socks5://127.0.0.1:1080`、`socks5h://127.0.0.1:1080`；省略协议时按 HTTP 处理 |
 | `ProxyBypass` | 空 | 不走代理的地址，用 `;` 或 `,` 分隔（如 `localhost,127.0.0.1,*.local`）；一般留空 |
-| `AccelEnabled` | `no` | `yes`：用内置加速代理改写 GitHub 下载链接（加快下载速度）；`no`：直接下载。设置窗口的“使用内置加速代理处理下载链接”复选框 |
+| `AccelEnabled` | `no` | `yes`：用内置加速代理改写 GitHub 下载链接（加快下载速度）；`no`：直接下载。设置窗口的“使用内置加速代理”复选框 |
+| `AccelSelected` | `https://gh-proxy.org/` | 勾选 `AccelEnabled` 时使用的内置加速代理，必须是 4 个内置地址之一（设置窗口下拉框选择）；其他值回退到默认地址 |
 | `AccelCustom` | 空 | 自定义加速代理地址（格式同内置的，如 `https://gh.example.com/`）；勾选“自定义加速代理”（`AccelCustomEnabled=yes`）时使用 |
 | `AccelCustomEnabled` | `no` | `yes`：使用自定义加速代理（与 `AccelEnabled` 相互独立；两者都勾选时自定义的优先尝试）；`no`：不使用自定义的 |
 
@@ -176,8 +185,8 @@ dcupdater-1.5-win64.zip
 加速下载与上面的代理是两回事，互不冲突，可以同时生效：代理决定“怎么连”，加速代理决定“下载哪个地址”。
 
 * 勾选加速选项后，GitHub 的下载链接会被改写为 `加速代理地址 + 原始链接`，例如 `https://gh-proxy.org/https://github.com/owner/repo/releases/download/v1/file.zip`。
-* “使用内置加速代理处理下载链接”和“自定义加速代理”是两个相互独立的选项，没有隶属关系：只勾选内置的，用预定义的 4 个加速代理；只勾选自定义的，只用自定义的；都勾选，两者都起作用，且自定义的优先尝试。
-* 内置的 4 个加速代理（`gh-proxy.org`、`v4.gh-proxy.org`、`v6.gh-proxy.org`、`cdn.gh-proxy.org`）来自 [gh-proxy.com](https://gh-proxy.com/)，固定不可修改（设置窗口中以“?”提示列出），按顺序依次尝试；全部失败时回退到原始链接直连。
+* “使用内置加速代理”和“自定义加速代理”是两个相互独立的选项，没有隶属关系：只勾选内置的，用下拉框中选中的那个内置加速代理；只勾选自定义的，只用自定义的；都勾选，两者都起作用，且自定义的优先尝试。
+* 内置的 4 个加速代理（`gh-proxy.org`、`v4.gh-proxy.org`、`v6.gh-proxy.org`、`cdn.gh-proxy.org`）来自 [gh-proxy.com](https://gh-proxy.com/)，固定不可修改，在设置窗口的下拉框中选择其中一个使用；失败时回退到原始链接直连。
 * 只加速 GitHub 的下载链接；Gitea/Forgejo/GitLab 的下载不受影响，仍直接下载。
 * Release API 请求（检查更新）不走加速代理，仍按上面的代理设置访问。
 * 加速代理只改写下载链接，连接本身仍走上面配置的代理（系统代理或自定义代理），所以两者可以同时生效。
@@ -188,13 +197,10 @@ dcupdater-1.5-win64.zip
 | --- | --- | --- |
 | `StripRootFolder` | `yes` | 如果压缩包只有一个顶层文件夹，自动把里面的内容移到安装目录 |
 | `DeleteDownloadedFiles` | `yes` | 压缩包解压成功后删除下载文件；只下载模式会保留文件 |
-| `BinPath` | 空 | 压缩包内要提取的路径（相对于压缩包根目录）。留空表示提取全部内容；填 `BIN` 表示只提取 `BIN` 目录下的内容；填 `foo/bar` 表示提取 `foo/bar` 路径下的内容。分隔符可用 `/` 或 `\`，首尾的斜杠会被忽略（`foo\bar\` 等同于 `foo/bar`） |
-
-### `[Error]`
-
-| 键 | 默认值 | 说明 |
-| --- | --- | --- |
-| `SupressInetRead` | `no` | `yes` 时静默网络错误（不弹窗）；致命错误仍会提示 |
+| `ExtractMode` | `none` | 提取方式：`none` = 直接全部解压（exe 只下载）；`archive` = 按 `BinPath` 提取压缩包内指定路径；`exe` = 探测并解压 exe 安装包，按 `ExeInnerName` 提取内嵌包。对应设置窗口的勾选框 + 下拉框 + 输入框 |
+| `BinPath` | 空 | `ExtractMode=archive` 时生效：压缩包内要提取的路径（相对于压缩包根目录）。留空表示提取全部内容；填 `BIN` 表示只提取 `BIN` 目录下的内容；填 `foo/bar` 表示提取 `foo/bar` 路径下的内容。分隔符可用 `/` 或 `\`，首尾的斜杠会被忽略（`foo\bar\` 等同于 `foo/bar`） |
+| `ExeInnerName` | 空 | `ExtractMode=exe` 时生效：exe 内嵌包文件名或通配符（如 `app-64.7z`、`*.nupkg`）。留空 = 自动扫描所有已知压缩包类型（`.7z`、`.zip`、`.nupkg`、`.msi`、`.cab` 等） |
+| `ExtractExe` | `no` | 旧版键，保留兼容。`ExtractMode` 存在时以 `ExtractMode` 为准 |
 
 ### `[Meta]`
 
@@ -218,13 +224,17 @@ dcupdater-1.5-win64.zip
 * `ExtractCommand`：改为按压缩包格式自动解压
 * `ReleaseTag`：固定读取 Releases 第一条
 * `AssetPattern`：改为 `AssetFile`，支持 `[$ver]` / `[$tag]`
-* `ApiToken`：匿名访问 GitHub（只发送给 GitHub 主机）
+* `ApiToken`：匿名访问 GitHub
 * `TranslationFile`：中英文已内置
+* `LogFile`：日志固定写到 exe 同目录的 `gitupdater.log`
+* `SupressInetRead`：错误提示不再支持静默（致命错误始终弹窗）
 
 ### 新增配置
 
 * `DownloadRetries`：下载失败后的重试次数，默认 `2`
-* `BinPath`：压缩包内要提取的路径，默认空（提取全部内容）
+* `DownloadSegments` / `SegmentThreshold`：分段并行下载的分段数与分段大小阈值，默认 `4` / `10485760`
+* `AccelEnabled` / `AccelSelected` / `AccelCustom` / `AccelCustomEnabled`：加速下载（内置加速代理下拉框选择 + 自定义加速代理）
+* `ExtractMode` / `ExeInnerName`：提取方式（全部解压 / 按 `BinPath` 提取 / 探测解压 exe 安装包）与 exe 内嵌包名
 
 ## 资源文件占位符
 
@@ -268,9 +278,11 @@ GitUpdater 根据资源文件扩展名自动处理，不需要配置解压命令
 | `.tar` / `.tar.gz` / `.tgz` | 使用 Windows 自带 tar 解压 |
 | `.tar.bz2` / `.tbz2` / `.tbz` | 使用 Windows 自带 tar 解压 |
 | `.tar.xz` / `.txz` | 使用 Windows 自带 tar 解压 |
+| `.exe`（需启用 `ExtractMode=exe`） | 探测并解压安装包（NSIS、Inno Setup、MSI、SFX 等），内嵌压缩包自动释放 |
 | 其他格式 | **只下载**，不解压、不运行 |
 
-* 7z/rar 会优先查找 7-Zip；找不到时尝试用 Windows tar，仍失败则提示错误。
+* 7z/rar 会优先查找系统安装的 7-Zip；找不到时尝试用 Windows tar，仍失败则提示错误。
+* exe 探测解压使用内置的 7-Zip（无需安装），首次使用时释放到 `%TEMP%\GitUpdater_7zip\`。
 * 只下载模式会保留下载的文件，即使 `DeleteDownloadedFiles=yes`。
 * 只有压缩包解压成功后，才会根据 `DeleteDownloadedFiles` 决定是否删除。
 * `setup.exe`、`.msi` 等安装程序不会被自动运行。
@@ -332,10 +344,11 @@ GitUpdater.exe --force
    * 点"重新定义配置" → 打开设置窗口：点"确定"保存后重新显示检查窗口并重新检查，点"取消"返回检查窗口
 10. 显示下载进度并下载资源，失败时按 `DownloadRetries` 重试。分段下载失败或取消时保留已下载的部分和进度文件，重试及下次运行从断点继续。
 11. 如果勾选了"下载完成后自动更新"（默认），继续下面的步骤；否则窗口显示提示和"更新"按钮：点"更新"继续安装，点"关闭"或关闭窗口则保留下载的文件并退出。
-12. 根据扩展名处理下载文件：
+12. 根据扩展名和 `ExtractMode` 处理下载文件：
     * zip / 7z / rar / tar / tar.gz / tar.bz2 / tar.xz → 自动解压
+    * exe（`ExtractMode=exe` 时）→ 用 7-Zip 探测，是安装包则解压；探测失败只下载
     * 其他格式 → 只下载
-13. 根据 `BinPath` 配置，从压缩包中提取指定路径的内容（留空则提取全部内容）。
+13. `ExtractMode=archive` 时按 `BinPath` 从压缩包中提取指定路径的内容（留空则提取全部内容）；`ExtractMode=exe` 时按 `ExeInnerName` 提取 exe 内嵌包（留空则自动扫描）。
 14. 删除旧版本目录（版本号不同的目录）。
 15. 写入 `LastUpdatedVersion`，按规则清理下载文件。
 16. 显示"更新完成"或"下载完成"，等待用户点击"关闭"后退出。
@@ -349,12 +362,13 @@ GitUpdater.exe --force
 * 进程名根据仓库名推导；如果实际进程名不同，检查可能不生效，文件占用时会报错。
 * 不做语义版本比较，只比较 tag 字符串。
 * 非压缩包格式只下载，文件会保留。
-* 7z/rar 解压需要安装 7-Zip；zip 和 tar 系列使用 Windows 自带工具。
-* GitHub 未认证 API 限额约为每小时 60 次；不需要 Token。`ApiToken` 只发送给 GitHub 主机，不会发给其他站点。
+* 7z/rar 解压需要系统安装 7-Zip；zip 和 tar 系列使用 Windows 自带工具；exe 安装包探测解压使用内置 7-Zip，无需安装。
+* GitHub 未认证 API 限额约为每小时 60 次；匿名访问，不需要 Token。
 * 如果安装在 `Program Files` 等受保护目录，可能需要以管理员身份运行。
 * 界面语言根据 Windows 显示语言自动选择，没有外部翻译文件。
 * 中文源码必须保存为 UTF-8 with BOM。
 * 下载失败时自动重试，总尝试次数 = `DownloadRetries` + 1。
+* 分段并行下载：大于 `SegmentThreshold`（默认 10 MB）的文件先用 HEAD 探测服务器是否支持 Range，支持则分成 `DownloadSegments` 段（默认 4 段）并行下载；不支持或文件较小时自动用单连接。
 * 断点续传：分段下载过程中进度保存在下载文件旁的进度文件 `<文件名>.gitupdater`（每 5 秒保存一次）。下载中断（取消、失败、崩溃、重启）后，下次运行自动从断点恢复，无需重新检查仓库；进度文件与目标文件不匹配时自动丢弃并重新下载；下载完成后进度文件自动删除。
 * 压缩包解压成功后，根据 `DeleteDownloadedFiles` 决定是否删除下载文件。
 * 只下载模式（非压缩包）始终保留下载文件。

@@ -31,7 +31,7 @@
   <a href="#settings">Settings</a>
   <a href="#asset">Asset names</a>
   <a href="#binpath">Extract path</a>
-  <a href="#archive">Archives</a>
+  <a href="#archive">Formats &amp; exe</a>
   <a href="#version">Version check</a>
   <a href="#accel">Accelerated downloads</a>
   <a href="#cli">Command line</a>
@@ -59,8 +59,7 @@
   <tr><td>Strip a single root folder from the archive</td><td>When the archive contains exactly one top-level folder, its contents are copied directly into the install folder instead of nesting it.</td></tr>
   <tr><td>Update automatically after the download finishes</td><td>Ticked by default: the download is installed right away. Unticked: the window shows a hint and an <b>Update button</b> when the download finishes; click Update to install, or close the window to keep the file.</td></tr>
   <tr><td>Use built-in accelerators for download links</td><td>Rewrites GitHub download links with built-in GitHub download accelerators for faster downloads. The 4 built-in accelerators (from <a href="https://gh-proxy.com/" target="_blank">gh-proxy.com</a>) are fixed and read-only; pick one of them in the drop-down on the next row, falling back to the direct link when it fails. "Custom accelerator" is a separate, independent option: built-in only -> the selected built-in one; custom only -> just the custom one; both -> the custom one is tried first. Independent of "Use a custom proxy" (both can be active at the same time); only GitHub downloads are accelerated. See <a href="#accel">Accelerated downloads</a>.</td></tr>
-  <tr><td>Extract path in archive</td><td>Extract only one subfolder of the archive; empty means everything. See <a href="#binpath">section 4</a>.</td></tr>
-  <tr><td>Log file</td><td>Log path, default <code>gitupdater.log</code> (relative to the exe folder). Empty disables logging.</td></tr>
+  <tr><td>Extract mode (checkbox + drop-down + input)</td><td>When ticked, pick the file type in the drop-down: <b>archive</b> -> the input takes a path inside the archive (empty = everything, see <a href="#binpath">section 4</a>); <b>exe installer</b> -> the input takes the embedded package name or a wildcard (empty = auto-scan, see <a href="#exe">section 5</a>). <b>Unticked</b>: everything is extracted directly; exe files are download only.</td></tr>
 </table>
 <div class="tip">The Help button in the lower-left corner opens this page in your default browser. The help pages are embedded in <code>GitUpdater.exe</code> (one Chinese, one English, chosen by the Windows UI language) and extracted to the system temp folder on first use, so no extra files appear in the program folder. A <code>help_zh.html</code> / <code>help_en.html</code> placed next to the exe takes precedence for that language.</div>
 
@@ -90,15 +89,25 @@
 </ul>
 <div class="note">If the configured path is not found, the log records <code>[WARN] Configured path not found in archive: ... (extracting all)</code> and everything is extracted instead. Check whether the archive has an additional top-level folder (e.g. the real path is <code>app-1.0/HydraPortable/App/Hydra</code>); include that level in the setting.</div>
 
-<h2 id="archive">5. Supported archive formats</h2>
+<h2 id="archive">5. Supported formats and exe extraction</h2>
 <table>
   <tr><th>Format</th><th>Handling</th></tr>
   <tr><td><code>.zip</code></td><td>Extracted with PowerShell <code>Expand-Archive</code></td></tr>
   <tr><td><code>.7z</code> / <code>.rar</code></td><td>Extracted with 7-Zip; if 7-Zip is missing, Windows <code>tar</code> is tried, then the update fails</td></tr>
   <tr><td><code>.tar</code> / <code>.tar.gz</code> / <code>.tgz</code> / <code>.tar.bz2</code> / <code>.tbz2</code> / <code>.tar.xz</code> / <code>.txz</code></td><td>Extracted with the built-in Windows <code>tar</code></td></tr>
-  <tr><td>Other formats (<code>.exe</code>, <code>.msi</code>, ...)</td><td><b>Downloaded only</b>: not extracted, not executed</td></tr>
+  <tr><td><code>.exe</code> (with "exe installer" mode enabled)</td><td>Probed with 7-Zip; if it is an installer (NSIS, Inno Setup, MSI, SFX, ...), it is extracted automatically, see below</td></tr>
+  <tr><td>Other formats</td><td><b>Downloaded only</b>: not extracted, not executed</td></tr>
 </table>
 <p>Extraction uses the temporary folder <code>&lt;install folder&gt;.gitupdater_tmp</code>, removed afterwards. Old version folders (names like <code>156.0.8078</code>) are cleaned up; the current version folder is kept.</p>
+
+<h3 id="exe">exe installer extraction</h3>
+<p>With the extract mode ticked and <b>exe installer</b> selected in the drop-down, downloaded <code>.exe</code> files are probed with 7-Zip:</p>
+<ul>
+  <li><b>Probe succeeds</b> (NSIS, Inno Setup, MSI, InstallShield, SFX, Squirrel, ...): extracted automatically. The first layer (the exe shell) is unpacked, then embedded archives (e.g. <code>$PLUGINSDIR\app-64.7z</code>, <code>*.nupkg</code>) are extracted - auto-scanned or by the name in the input - and the application folder is copied into the install folder.</li>
+  <li><b>Probe fails</b> (not an extractable installer): same as before - downloaded only, kept, nothing else happens.</li>
+</ul>
+<p>The input takes the embedded package name or a wildcard (e.g. <code>app-64.7z</code>, <code>*.nupkg</code>); empty auto-scans all known archive types (<code>.7z</code>, <code>.zip</code>, <code>.nupkg</code>, <code>.msi</code>, <code>.cab</code>, ...). 7-Zip is embedded in <code>GitUpdater.exe</code> and extracted to <code>%TEMP%\GitUpdater_7zip\</code> on first use; no separate installation is needed.</p>
+<div class="note">Exes packed with PyInstaller, .NET single-file, etc. cannot be extracted with 7-Zip; the probe fails and the file is downloaded only.</div>
 
 <h2 id="version">6. Version check</h2>
 <p>Versions are not parsed semantically; the version string is compared with the last installed one. Same string means “already up to date”, a different one triggers an update. The recorded version is bound to the repository name, so switching repositories re-checks.</p>
@@ -134,22 +143,26 @@ GitUpdater.exe --force</pre>
 <p>Located next to <code>GitUpdater.exe</code> and created when settings are saved for the first time. In addition to the settings window items, these keys are supported:</p>
 <table>
   <tr><th>Section / key</th><th>Default</th><th>Description</th></tr>
-  <tr><td><code>[General] LogFile</code></td><td><code>gitupdater.log</code></td><td>Log path, empty disables logging</td></tr>
   <tr><td><code>[General] AutoUpdate</code></td><td><code>yes</code></td><td><code>yes</code> installs the download right away; <code>no</code> shows a hint and an Update button after the download and lets the user decide</td></tr>
   <tr><td><code>[Internet] SoftwareUrl</code></td><td>empty</td><td>Repository URL</td></tr>
   <tr><td><code>[Internet] AssetFile</code></td><td>empty</td><td>Asset file name</td></tr>
   <tr><td><code>[Internet] UserAgent</code></td><td><code>GitUpdater/1.0</code></td><td>User-Agent for release host API requests</td></tr>
   <tr><td><code>[Internet] DownloadRetries</code></td><td><code>2</code></td><td>Retries after a failed download (total attempts = retries + 1)</td></tr>
+  <tr><td><code>[Internet] DownloadSegments</code></td><td><code>4</code></td><td>Number of parallel segments for segmented downloads; <code>1</code> disables segmentation (single connection)</td></tr>
+  <tr><td><code>[Internet] SegmentThreshold</code></td><td><code>10485760</code></td><td>Files smaller than this size (10 MB by default) are never segmented and always use a single connection</td></tr>
   <tr><td><code>[Internet] ProxyMode</code></td><td><code>system</code></td><td><code>system</code> (follow the Windows/IE proxy, e.g. Clash or v2rayN; checkbox clear in the settings window) / <code>manual</code> (use ProxyServer; checkbox ticked) / <code>none</code> (direct, ini only)</td></tr>
   <tr><td><code>[Internet] ProxyServer</code></td><td>empty</td><td>Manual proxy address; the scheme selects the protocol: <code>http://127.0.0.1:7890</code>, <code>https://...</code>, <code>socks5://127.0.0.1:1080</code>, <code>socks5h://127.0.0.1:1080</code> (socks5h resolves DNS through the proxy); a bare <code>host:port</code> means HTTP; only used when <code>ProxyMode=manual</code></td></tr>
   <tr><td><code>[Internet] ProxyBypass</code></td><td>empty</td><td>Comma- or semicolon-separated addresses that skip the proxy, e.g. <code>localhost;127.0.0.1;*.local</code></td></tr>
   <tr><td><code>[Internet] AccelEnabled</code></td><td><code>no</code></td><td><code>yes</code> rewrites GitHub download links with the built-in accelerators (faster downloads); <code>no</code> downloads directly. The settings checkbox "Use built-in accelerators for download links"</td></tr>
+  <tr><td><code>[Internet] AccelSelected</code></td><td><code>https://gh-proxy.org/</code></td><td>The built-in accelerator used when <code>AccelEnabled=yes</code>; must be one of the 4 built-in addresses (picked in the settings drop-down); any other value falls back to the default</td></tr>
   <tr><td><code>[Internet] AccelCustom</code></td><td>empty</td><td>Custom accelerator address (same format as the built-in ones, e.g. <code>https://gh.example.com/</code>); used when the custom accelerator checkbox (<code>AccelCustomEnabled=yes</code>) is ticked</td></tr>
   <tr><td><code>[Internet] AccelCustomEnabled</code></td><td><code>no</code></td><td><code>yes</code> uses the custom accelerator (independent of <code>AccelEnabled</code>; when both are ticked the custom one is tried first); <code>no</code> does not use it</td></tr>
   <tr><td><code>[Extract] StripRootFolder</code></td><td><code>yes</code></td><td>Strip a single root folder</td></tr>
   <tr><td><code>[Extract] DeleteDownloadedFiles</code></td><td><code>yes</code></td><td>Delete the archive after extraction</td></tr>
-  <tr><td><code>[Extract] BinPath</code></td><td>empty</td><td>Extract only the given path from the archive</td></tr>
-  <tr><td><code>[Error] SupressInetRead</code></td><td><code>no</code></td><td><code>yes</code> silences network error dialogs</td></tr>
+  <tr><td><code>[Extract] ExtractMode</code></td><td><code>none</code></td><td>Extract mode: <code>none</code> = extract everything directly (exe download only) / <code>archive</code> = extract by BinPath / <code>exe</code> = probe and extract exe installers. Corresponds to the checkbox + drop-down in the settings window</td></tr>
+  <tr><td><code>[Extract] BinPath</code></td><td>empty</td><td>Used when <code>ExtractMode=archive</code>: extract only the given path from the archive</td></tr>
+  <tr><td><code>[Extract] ExeInnerName</code></td><td>empty</td><td>Used when <code>ExtractMode=exe</code>: embedded package name or wildcard inside the exe (e.g. <code>app-64.7z</code>, <code>*.nupkg</code>), empty = auto-scan</td></tr>
+  <tr><td><code>[Extract] ExtractExe</code></td><td><code>no</code></td><td>Legacy key, kept for compatibility; <code>ExtractMode</code> takes precedence when present</td></tr>
 </table>
 <p>At runtime <code>LastUpdatedVersion</code>, <code>LastUpdatedRepo</code> and <code>LastReleaseUrl</code> are written and used for version comparison.</p>
 

@@ -116,8 +116,8 @@ EndFunc
 ; can be clicked. Same layout as the other windows; Close ends it.
 Func ShowLinkMessage($title, $msg)
 	Local $form = GUICreate($title, $g_winW, $g_winH)
-	Local $edit = GUICtrlCreateEdit(StringRegExpReplace($msg, "\r?\n", @CRLF), 8, 8, 496, 462, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_AUTOHSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_HSCROLL, $WS_VSCROLL))
-	Local $btnClose = GUICtrlCreateButton($g_tCloseButton, 416, 480, 80, 25, $WS_GROUP)
+	Local $edit = GUICtrlCreateEdit(StringRegExpReplace($msg, "\r?\n", @CRLF), 8, 8, 496, 542, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_AUTOHSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_HSCROLL, $WS_VSCROLL))
+	Local $btnClose = GUICtrlCreateButton($g_tCloseButton, 416, 560, 80, 25, $WS_GROUP)
 	Local $message = 0
 
 	_EnableEditLinks($edit)
@@ -143,31 +143,35 @@ EndFunc
 ; displayed in that window instead of inside this dialog.
 Func ShowSettings($mode = 'initial')
 	Local $form = GUICreate(T('GitUpdater Settings', 'GitUpdater 设置'), $g_winW, $g_winH)
-	Local $lblSoftware = GUICtrlCreateLabel(T('Repository URL:', '仓库地址：'), 8, 8, 496, 16)
-	Local $hintSoftware = GUICtrlCreateLabel(T('Example: https://github.com/doublecmd/dcupdater', '示例：https://github.com/doublecmd/dcupdater'), 8, 26, 496, 15)
-	Local $edtSoftware = GUICtrlCreateInput($g_softwareUrl, 8, 43, 496, 20)
-	Local $lblAsset = GUICtrlCreateLabel(T('Asset file:', '资源文件：'), 8, 67, 496, 16)
-	Local $hintAsset1 = GUICtrlCreateLabel(T('Example: dcupdater.zip', '示例：dcupdater.zip'), 8, 85, 496, 15)
-	Local $hintAsset2 = GUICtrlCreateLabel(T('With version: dcupdater-[$ver]-win64.zip ([$ver] has no leading v)', '带版本号：dcupdater-[$ver]-win64.zip（[$ver] 不含开头的 v）'), 8, 101, 496, 15)
-	Local $edtAsset = GUICtrlCreateInput($g_assetFile, 8, 118, 496, 20)
-	Local $chkDelete = GUICtrlCreateCheckbox(T('Delete downloaded archive after extraction', '解压后删除下载的压缩包'), 8, 142, 496, 16)
-	Local $chkStrip = GUICtrlCreateCheckbox(T('Strip a single root folder from the archive', '自动去掉压缩包的单层根目录'), 8, 160, 496, 16)
-	Local $chkAuto = GUICtrlCreateCheckbox(T('Update automatically after the download finishes', '下载完成后自动更新'), 8, 178, 496, 16)
-	Local $lblBinPath = GUICtrlCreateLabel(T('Extract path in archive (empty = all):', '指定释放内容路径（默认为空，表示全部）：'), 8, 198, 496, 16)
-	Local $edtBinPath = GUICtrlCreateInput($g_binPath, 8, 216, 496, 20)
-	Local $lblArchiveHint = GUICtrlCreateLabel(T('Archives: extract automatically; other formats: download only.', '压缩包会自动解压升级；其他格式只下载，不处理。'), 8, 240, 496, 15)
-	Local $lblArchiveFormats = GUICtrlCreateLabel(T('Supported: zip, 7z, rar, tar, tar.gz, tar.bz2, tar.xz', '支持：zip、7z、rar、tar、tar.gz、tar.bz2、tar.xz'), 8, 256, 496, 15)
-	Local $chkProxy = GUICtrlCreateCheckbox(T('Use a custom proxy (unchecked: follow the system proxy)', '使用自定义代理（不勾选则跟随系统代理）'), 8, 276, 496, 16)
-	Local $lblProxyAddr = GUICtrlCreateLabel(T('Proxy address:', '代理地址：'), 8, 298, 70, 16)
-	Local $edtProxy = GUICtrlCreateInput($g_proxyServer, 82, 296, 422, 20)
-	Local $hintProxy = GUICtrlCreateLabel(T('Protocol: http:// or socks5://, e.g. socks5://127.0.0.1:1080', '协议：http:// 或 socks5://，例如 socks5://127.0.0.1:1080'), 8, 318, 496, 12)
-	Local $chkAccel = GUICtrlCreateCheckbox(T('Use built-in accelerators for download links (faster downloads)', '使用内置加速代理'), 8, 338, 120, 16)
-	Local $lblLog = GUICtrlCreateLabel(T('Log file:', '日志文件：'), 8, 408, 496, 16)
-	Local $edtLog = GUICtrlCreateInput($g_logFile, 8, 426, 496, 20)
-	Local $btnOk = GUICtrlCreateButton($g_tOKButton, 416, 480, 80, 25, $WS_GROUP)
-	Local $btnCancel = GUICtrlCreateButton($g_tCancelButton, 330, 480, 80, 25, $WS_GROUP)
-	Local $btnHelp = GUICtrlCreateButton($g_tHelpButton, 8, 480, 80, 25, $WS_GROUP)
+	; Uniform 30px row spacing for all rows.
+	Local $lblSoftware = GUICtrlCreateLabel(T('Repository URL:', '仓库地址：'), 8, 23, 496, 16)
+	Local $hintSoftware = GUICtrlCreateLabel(T('Example: https://github.com/doublecmd/dcupdater', '示例：https://github.com/doublecmd/dcupdater'), 8, 46, 496, 15)
+	Local $edtSoftware = GUICtrlCreateInput($g_softwareUrl, 8, 64, 496, 20)
+	Local $lblAsset = GUICtrlCreateLabel(T('Asset file:', '资源文件：'), 8, 103, 496, 16)
+	Local $hintAsset1 = GUICtrlCreateLabel(T('Example: dcupdater.zip', '示例：dcupdater.zip'), 8, 126, 496, 15)
+	Local $hintAsset2 = GUICtrlCreateLabel(T('With version: dcupdater-[$ver]-win64.zip ([$ver] has no leading v)', '带版本号：dcupdater-[$ver]-win64.zip（[$ver] 不含开头的 v）'), 8, 144, 496, 15)
+	Local $edtAsset = GUICtrlCreateInput($g_assetFile, 8, 162, 496, 20)
+	Local $chkDelete = GUICtrlCreateCheckbox(T('Delete downloaded archive after extraction', '解压后删除下载的压缩包'), 8, 192, 496, 16)
+	Local $chkStrip = GUICtrlCreateCheckbox(T('Strip a single root folder from the archive', '自动去掉压缩包的单层根目录'), 8, 222, 496, 16)
+	Local $chkAuto = GUICtrlCreateCheckbox(T('Update automatically after the download finishes', '下载完成后自动更新'), 8, 252, 496, 16)
+	Local $chkExe = GUICtrlCreateCheckbox('', 8, 282, 16, 16)
+	Local $cboExtractMode = GUICtrlCreateCombo('', 28, 280, 160, 200, BitOR($CBS_DROPDOWNLIST, $WS_VSCROLL))
+	GUICtrlSetData($cboExtractMode, '压缩包处理|exe文件处理', $g_extractMode = 'exe' ? 'exe文件处理' : '压缩包处理')
+	Local $lblExtractPath = GUICtrlCreateLabel('', 8, 312, 496, 16)
+	Local $edtExtractPath = GUICtrlCreateInput('', 8, 330, 496, 20)
+	Local $chkProxy = GUICtrlCreateCheckbox(T('Use a custom proxy', '使用自定义代理'), 8, 360, 120, 16)
+	Local $hintProxy = GUICtrlCreateLabel(T('Protocol: http:// or socks5://', '协议：http:// 或 socks5://'), 130, 362, 200, 14)
+	Local $lblProxyAddr = GUICtrlCreateLabel(T('Proxy address:', '代理地址：'), 8, 390, 70, 16)
+	Local $edtProxy = GUICtrlCreateInput($g_proxyServer, 82, 388, 422, 20)
+	Local $chkAccel = GUICtrlCreateCheckbox(T('Use built-in accelerators for download links (faster downloads)', '使用内置加速代理'), 8, 420, 120, 16)
+	Local $btnOk = GUICtrlCreateButton($g_tOKButton, 416, 560, 80, 25, $WS_GROUP)
+	Local $btnCancel = GUICtrlCreateButton($g_tCancelButton, 330, 560, 80, 25, $WS_GROUP)
+	Local $btnHelp = GUICtrlCreateButton($g_tHelpButton, 8, 560, 80, 25, $WS_GROUP)
 	Local $msg = 0
+	; Tracks the mode currently shown in the dropdown. 'none' (checkbox off)
+	; still shows the default dropdown entry "压缩包处理", so it maps to
+	; 'archive' for the purpose of swapping input values.
+	Local $curMode = ($g_extractMode = 'none') ? 'archive' : $g_extractMode
 
 	; Accelerator options (always visible, no parent/child relation):
 	;   - "use built-in accelerators" ticked -> the built-in accelerator
@@ -178,7 +182,7 @@ Func ShowSettings($mode = 'initial')
 	; it); the drop-down with the four built-in accelerators is on the next
 	; row; the custom accelerator is below that.
 
-	Local $lblAccelSite = GUICtrlCreateLabel($ACCEL_SITE, 150, 338, 144, 17, $SS_NOTIFY)
+	Local $lblAccelSite = GUICtrlCreateLabel($ACCEL_SITE, 150, 420, 144, 17, $SS_NOTIFY)
 	GUICtrlSetColor($lblAccelSite, $g_linkColor)
 	GUICtrlSetFont($lblAccelSite, -1, 400, $g_linkUnderline)
 	GUICtrlSetCursor($lblAccelSite, $g_linkCursor)
@@ -187,21 +191,22 @@ Func ShowSettings($mode = 'initial')
 	ReDim $g_linkRegistry[$nLink + 1][2]
 	$g_linkRegistry[$nLink][0] = $lblAccelSite
 	$g_linkRegistry[$nLink][1] = $ACCEL_SITE
-	Local $cboAccel = GUICtrlCreateCombo('', 8, 360, 200, 200, BitOR($CBS_DROPDOWNLIST, $WS_VSCROLL))
+	Local $cboAccel = GUICtrlCreateCombo('', 8, 450, 200, 200, BitOR($CBS_DROPDOWNLIST, $WS_VSCROLL))
 	GUICtrlSetData($cboAccel, _AccelJoinList($g_accelDefaults), $g_accelSelected)
-	Local $chkAccelCustom = GUICtrlCreateCheckbox(T('Custom accelerator', '自定义加速代理地址：'), 8, 386, 150, 16)
-	Local $edtAccelCustom = GUICtrlCreateInput($g_accelCustom, 160, 384, 250, 20)
+	Local $chkAccelCustom = GUICtrlCreateCheckbox(T('Custom accelerator', '自定义加速代理地址：'), 8, 480, 150, 16)
+	Local $edtAccelCustom = GUICtrlCreateInput($g_accelCustom, 160, 478, 250, 20)
 
 	GUICtrlSetColor($hintSoftware, 0x666666)
 	GUICtrlSetColor($hintAsset1, 0x666666)
 	GUICtrlSetColor($hintAsset2, 0x666666)
-	GUICtrlSetColor($lblArchiveFormats, 0x666666)
 	GUICtrlSetColor($hintProxy, 0x666666)
 
 	GUICtrlSetTip($edtSoftware, T('Repository URL: GitHub, Gitea/Forgejo (e.g. https://git.example.com/owner/repo) or GitLab. A Releases page URL works too.', '仓库地址：支持 GitHub、Gitea/Forgejo（如 https://git.example.com/owner/repo）和 GitLab；也可以直接粘贴 Releases 页面地址。'))
 	GUICtrlSetTip($edtAsset, T('Asset file name. Use [$ver] for the latest version without the leading v (e.g. v0.107.0 -> 0.107.0), and [$tag] for the full tag. If the actual filename contains a v (e.g. TriliumNotes-v0.107.0-...), write it as TriliumNotes-v[$ver]-.... With a moving tag (e.g. "nightly") the version is taken from the real file name, so [$ver] still matches.', '资源文件名。[$ver] 表示最新版本号（去掉开头的 v，如 v0.107.0 -> 0.107.0），[$tag] 表示完整标签。如果实际文件名中包含 v（如 TriliumNotes-v0.107.0-...），需要写成 TriliumNotes-v[$ver]-...。滚动标签（如 nightly）下，版本号取自实际文件名，[$ver] 依然可以匹配。'))
 	GUICtrlSetTip($chkAuto, T('Ticked: the download is installed right away. Unticked: after the download the window shows a hint and an Update button; click it to install.', '勾选：下载完成后立即解压安装。不勾选：下载完成后窗口显示提示和"更新"按钮，点击后才安装。'))
-	GUICtrlSetTip($lblArchiveHint, T('ZIP and TAR formats use Windows built-in tools. 7z/RAR require 7-Zip.', 'zip 和 tar 系列使用 Windows 自带工具；7z/rar 需要安装 7-Zip。'))
+	GUICtrlSetTip($chkExe, T('Ticked: specify how to extract (archive path or exe embedded package). Unticked: extract everything directly; exe files are download only.', '勾选：指定提取方式（压缩包内路径或 exe 内嵌包）。不勾选：直接全部解压；exe 文件只下载不处理。'))
+	GUICtrlSetTip($cboExtractMode, T('Choose the file type to configure: archive or exe installer.', '选择要配置的文件类型：压缩包或 exe 安装包。'))
+	GUICtrlSetTip($edtExtractPath, T('Archive: path inside the archive (empty = all). Exe: name or wildcard of the embedded package (empty = auto-scan).', '压缩包：包内路径（留空 = 全部）。exe：内嵌包文件名或通配符（留空 = 自动扫描）。'))
 	GUICtrlSetTip($btnHelp, T('Open the help page (help.html) in your browser', '用浏览器打开帮助文件 help.html'))
 	GUICtrlSetTip($chkProxy, T('Unchecked: follow the Windows/IE proxy settings. Checked: use the address below.', '不勾选：跟随 Windows/IE 代理设置；勾选：使用下面的地址。'))
 	GUICtrlSetTip($edtProxy, T('Proxy address. HTTP: http://127.0.0.1:7890 - SOCKS5: socks5://127.0.0.1:1080', '代理地址。HTTP：http://127.0.0.1:7890；SOCKS5：socks5://127.0.0.1:1080'))
@@ -219,6 +224,22 @@ Func ShowSettings($mode = 'initial')
 	If $g_deleteDownloaded = 'yes' Then GUICtrlSetState($chkDelete, $GUI_CHECKED)
 	If $g_stripRoot = 'yes' Then GUICtrlSetState($chkStrip, $GUI_CHECKED)
 	If $g_autoUpdate = 'yes' Then GUICtrlSetState($chkAuto, $GUI_CHECKED)
+	; Extract mode row: checkbox + dropdown + path input. The input shows the
+	; value of the selected mode; switching the dropdown swaps the value.
+	If $g_extractMode <> 'none' Then GUICtrlSetState($chkExe, $GUI_CHECKED)
+	If $g_extractMode = 'exe' Then
+		GUICtrlSetData($cboExtractMode, 'exe文件处理')
+		GUICtrlSetData($lblExtractPath, T('Embedded package name in exe (empty = auto-scan):', 'exe 内嵌包文件名（默认为空，自动扫描）：'))
+		GUICtrlSetData($edtExtractPath, $g_exeInnerName)
+	Else
+		GUICtrlSetData($lblExtractPath, T('Extract path in archive (empty = all):', '指定释放内容路径（默认为空，表示全部）：'))
+		GUICtrlSetData($edtExtractPath, $g_binPath)
+	EndIf
+	If $g_extractMode = 'none' Then
+		GUICtrlSetState($cboExtractMode, $GUI_DISABLE)
+		GUICtrlSetState($lblExtractPath, $GUI_DISABLE)
+		GUICtrlSetState($edtExtractPath, $GUI_DISABLE)
+	EndIf
 	If $g_accelEnabled = 'yes' Then
 		GUICtrlSetState($chkAccel, $GUI_CHECKED)
 		GUICtrlSetState($cboAccel, $GUI_ENABLE)
@@ -246,6 +267,34 @@ Func ShowSettings($mode = 'initial')
 					Return 'cancel'
 				Case $btnHelp
 					ShowHelp()
+				Case $chkExe
+					If GUICtrlRead($chkExe) = $GUI_CHECKED Then
+						GUICtrlSetState($cboExtractMode, $GUI_ENABLE)
+						GUICtrlSetState($lblExtractPath, $GUI_ENABLE)
+						GUICtrlSetState($edtExtractPath, $GUI_ENABLE)
+					Else
+						GUICtrlSetState($cboExtractMode, $GUI_DISABLE)
+						GUICtrlSetState($lblExtractPath, $GUI_DISABLE)
+						GUICtrlSetState($edtExtractPath, $GUI_DISABLE)
+					EndIf
+				Case $cboExtractMode
+					; Save the current input value into the global of the mode
+					; being left, then load the value of the newly selected mode.
+					Local $selMode = GUICtrlRead($cboExtractMode)
+					Local $curVal = StringStripWS(GUICtrlRead($edtExtractPath), 3)
+					If $curMode = 'exe' Then
+						$g_exeInnerName = $curVal
+					Else
+						$g_binPath = $curVal
+					EndIf
+					$curMode = ($selMode = 'exe文件处理') ? 'exe' : 'archive'
+					If $curMode = 'exe' Then
+						GUICtrlSetData($lblExtractPath, T('Embedded package name in exe (empty = auto-scan):', 'exe 内嵌包文件名（默认为空，自动扫描）：'))
+						GUICtrlSetData($edtExtractPath, $g_exeInnerName)
+					Else
+						GUICtrlSetData($lblExtractPath, T('Extract path in archive (empty = all):', '指定释放内容路径（默认为空，表示全部）：'))
+						GUICtrlSetData($edtExtractPath, $g_binPath)
+					EndIf
 				Case $chkProxy
 					If GUICtrlRead($chkProxy) = $GUI_CHECKED Then
 						GUICtrlSetState($edtProxy, $GUI_ENABLE)
@@ -277,14 +326,32 @@ Func ShowSettings($mode = 'initial')
 						$g_deleteDownloaded = CheckboxValue($chkDelete)
 						$g_stripRoot = CheckboxValue($chkStrip)
 						$g_autoUpdate = CheckboxValue($chkAuto)
+						; Extract mode: checkbox off -> 'none' (extract all, exe
+						; download only); on -> the dropdown selection. The input
+						; value goes to the global of the selected mode.
+						Local $pathVal = StringStripWS(GUICtrlRead($edtExtractPath), 3)
+						If CheckboxValue($chkExe) = 'no' Then
+							$g_extractMode = 'none'
+							$g_extractExe = 'no'
+							$g_binPath = ''
+							$g_exeInnerName = ''
+						ElseIf $curMode = 'exe' Then
+							$g_extractMode = 'exe'
+							$g_extractExe = 'yes'
+							$g_exeInnerName = $pathVal
+							$g_binPath = ''
+						Else
+							$g_extractMode = 'archive'
+							$g_extractExe = 'no'
+							$g_binPath = $pathVal
+							$g_exeInnerName = ''
+						EndIf
 						If GUICtrlRead($chkProxy) = $GUI_CHECKED Then
 							$g_proxyMode = 'manual'
 						Else
 							$g_proxyMode = 'system'
 						EndIf
 						$g_proxyServer = StringStripWS(GUICtrlRead($edtProxy), 3)
-						$g_binPath = StringStripWS(GUICtrlRead($edtBinPath), 3)
-						$g_logFile = StringStripWS(GUICtrlRead($edtLog), 3)
 						$g_accelEnabled = CheckboxValue($chkAccel)
 						$g_accelSelected = GUICtrlRead($cboAccel)
 						$g_accelCustomEnabled = CheckboxValue($chkAccelCustom)
@@ -612,18 +679,18 @@ Func ShowCheck($checkFunc)
 	$g_checkCurrentLabel = GUICtrlCreateLabel('', 8, 60, 496, 17)
 	$g_checkVersionCtrl = GUICtrlCreateLabel('', 8, 84, 496, 17)
 	$g_checkNotesLabel = GUICtrlCreateLabel(T('Release notes:', '更新说明：'), 8, 112, 496, 17)
-	$g_checkNotesEdit = GUICtrlCreateEdit('', 8, 134, 496, 286, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_AUTOHSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_HSCROLL, $WS_VSCROLL))
+	$g_checkNotesEdit = GUICtrlCreateEdit('', 8, 134, 496, 366, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_AUTOHSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_HSCROLL, $WS_VSCROLL))
 	_EnableEditLinks($g_checkNotesEdit)
-	$g_checkStatusLabel = GUICtrlCreateLabel('', 8, 426, 496, 30)
-	$g_checkProgress = GUICtrlCreateProgress(8, 462, 496, 10, $PBS_MARQUEE)
-	$g_checkSettingsButton = GUICtrlCreateButton($g_tSettingsButton, 202, 480, 120, 25, $WS_GROUP)
+	$g_checkStatusLabel = GUICtrlCreateLabel('', 8, 506, 496, 30)
+	$g_checkProgress = GUICtrlCreateProgress(8, 542, 496, 10, $PBS_MARQUEE)
+	$g_checkSettingsButton = GUICtrlCreateButton($g_tSettingsButton, 202, 560, 120, 25, $WS_GROUP)
 	; The accelerator must differ from "Close" (and from "No"): hidden
 	; controls still resolve their mnemonic, so a shared letter would trigger
 	; the wrong button in the other states.
-	$g_checkRetryButton = GUICtrlCreateButton(T('&Retry', '重试(&R)'), 330, 480, 80, 25, $WS_GROUP)
-	$g_checkYesButton = GUICtrlCreateButton($g_tYesButton, 416, 480, 80, 25, $WS_GROUP)
-	$g_checkNoButton = GUICtrlCreateButton($g_tNoButton, 330, 480, 80, 25, $WS_GROUP)
-	$g_checkCloseButton = GUICtrlCreateButton($g_tCloseButton, 416, 480, 80, 25, $WS_GROUP)
+	$g_checkRetryButton = GUICtrlCreateButton(T('&Retry', '重试(&R)'), 330, 560, 80, 25, $WS_GROUP)
+	$g_checkYesButton = GUICtrlCreateButton($g_tYesButton, 416, 560, 80, 25, $WS_GROUP)
+	$g_checkNoButton = GUICtrlCreateButton($g_tNoButton, 330, 560, 80, 25, $WS_GROUP)
+	$g_checkCloseButton = GUICtrlCreateButton($g_tCloseButton, 416, 560, 80, 25, $WS_GROUP)
 
 	GUICtrlSetTip($g_checkSettingsButton, T('Redefine the configuration, then check for updates again', '重新定义配置，然后重新检查更新'))
 	GUICtrlSetTip($g_checkRetryButton, T('Check the repository again with the current configuration', '用当前配置重新检查仓库'))
@@ -710,10 +777,10 @@ Func ConfirmAsset($configured, $resolved, $matched, $score, $version, $notes, $a
 	GUICtrlSetFont($lblScore, -1, 300)
 	Local $chkPick = GUICtrlCreateCheckbox(T('Download the file I select in the list', '下载我在列表中选择的内容'), 8, 194, 496, 17)
 	Local $lblFiles = GUICtrlCreateLabel(T('Available files:', '可用文件：'), 8, 218, 496, 17)
-	Local $listFiles = GUICtrlCreateList('', 8, 240, 496, 204)
-	Local $btnSettings = GUICtrlCreateButton($g_tSettingsButton, 202, 460, 120, 25, $WS_GROUP)
-	Local $btnDownload = GUICtrlCreateButton(T('&Download', '下载(&D)'), 416, 460, 80, 25, $WS_GROUP)
-	Local $btnCancel = GUICtrlCreateButton($g_tCancelButton, 330, 460, 80, 25, $WS_GROUP)
+	Local $listFiles = GUICtrlCreateList('', 8, 240, 496, 284)
+	Local $btnSettings = GUICtrlCreateButton($g_tSettingsButton, 202, 540, 120, 25, $WS_GROUP)
+	Local $btnDownload = GUICtrlCreateButton(T('&Download', '下载(&D)'), 416, 540, 80, 25, $WS_GROUP)
+	Local $btnCancel = GUICtrlCreateButton($g_tCancelButton, 330, 540, 80, 25, $WS_GROUP)
 	Local $msg = 0
 	Local $i = 0
 
@@ -806,10 +873,10 @@ Func PickAssetFromList($configured, $resolved, $version, $assets, ByRef $picked)
 	Local $lblConfigured = GUICtrlCreateLabel(T('Configured file: ', '配置的文件：') & $configured, 8, 80, 496, 17)
 	Local $lblResolved = GUICtrlCreateLabel(T('Looked for: ', '查找的文件：') & $resolved, 8, 102, 496, 17)
 	Local $lblFiles = GUICtrlCreateLabel(T('Available files:', '可用文件：'), 8, 130, 496, 17)
-	Local $listFiles = GUICtrlCreateList('', 8, 152, 496, 292)
-	Local $btnSettings = GUICtrlCreateButton($g_tSettingsButton, 202, 460, 120, 25, $WS_GROUP)
-	Local $btnDownload = GUICtrlCreateButton(T('&Download', '下载(&D)'), 416, 460, 80, 25, $WS_GROUP)
-	Local $btnCancel = GUICtrlCreateButton($g_tCancelButton, 330, 460, 80, 25, $WS_GROUP)
+	Local $listFiles = GUICtrlCreateList('', 8, 152, 496, 372)
+	Local $btnSettings = GUICtrlCreateButton($g_tSettingsButton, 202, 540, 120, 25, $WS_GROUP)
+	Local $btnDownload = GUICtrlCreateButton(T('&Download', '下载(&D)'), 416, 540, 80, 25, $WS_GROUP)
+	Local $btnCancel = GUICtrlCreateButton($g_tCancelButton, 330, 540, 80, 25, $WS_GROUP)
 	Local $msg = 0
 	Local $i = 0
 

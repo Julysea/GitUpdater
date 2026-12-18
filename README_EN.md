@@ -22,6 +22,7 @@ It reads the latest release from the release host, downloads the specified relea
 * The check stops after 10 seconds at most: a timeout is shown with its reason and a Retry button; while checking, "Close" or the window's X stops the check and exits immediately
 * The settings window has only two buttons, "Ok" and "Cancel": "Ok" saves and returns to the previous window; "Cancel" or closing the window discards changes and returns to the previous window. On first run and with `--settings`, both exit the program
 * Download progress, automatic retry on failure, release notes
+* Segmented parallel downloads: large files (over 10 MB by default) are split into multiple segments (4 by default) and downloaded in parallel for higher speed; small files or servers without Range support fall back to a single connection automatically
 * Resume: an interrupted segmented download (cancel, failure, crash, reboot) continues from where it stopped; retries do not start over, and the next run resumes the unfinished download directly without re-checking the repository
 * Confirmation window shows update details; updates only proceed after clicking "Yes"
 * Clicking "No" or closing the window cancels the update
@@ -30,11 +31,12 @@ It reads the latest release from the release host, downloads the specified relea
 * Does not automatically start the updated application
 * Install directory is fixed to the folder containing `GitUpdater.exe`
 * Process check uses repository name + `.exe` (e.g., `dcupdater.exe`)
-* Anonymous GitHub access, no Token required (the token is only sent to GitHub hosts)
+* Anonymous GitHub access, no Token required
 * Proxy support: follows the Windows/IE system proxy by default, or tick "Use a custom proxy" in the settings window and enter an address. The protocol is detected from the scheme (`http://`, `https://`, `socks5://`, `socks5h://`), e.g. `http://127.0.0.1:7890` or `socks5://127.0.0.1:1080`
-* Accelerated downloads: tick "Use built-in accelerators for download links" to rewrite GitHub download links with built-in GitHub download accelerators (4 nodes from gh-proxy.com, tried in order, falling back to the direct link when all fail) for faster downloads; a custom accelerator can be ticked separately. The two options are independent: built-in only -> the 4 built-in ones; custom only -> just the custom one; both -> the custom one is tried first. Independent of the proxy above (both can be active at the same time); only GitHub downloads are accelerated
+* Accelerated downloads: tick "Use built-in accelerators for download links" and pick one of the 4 built-in GitHub download accelerators (from gh-proxy.com) in the drop-down to rewrite GitHub download links for faster downloads, falling back to the direct link when it fails; a custom accelerator can be ticked separately. The two options are independent: built-in only -> the selected built-in one; custom only -> just the custom one; both -> the custom one is tried first. Independent of the proxy above (both can be active at the same time); only GitHub downloads are accelerated
 * Networking uses an embedded libcurl (packed into the exe and unpacked to the temp folder at runtime), so no curl or third-party component has to be installed; download progress is exact byte-based and shows the live download speed (e.g. `45 %  ·  3.2 MB/s`)
 * Auto-extracts common archive formats (zip / 7z / rar / tar / tar.gz / tar.bz2 / tar.xz); other formats are downloaded only
+* Optional exe installer extraction (NSIS, Inno Setup, MSI, SFX, ...): probed and extracted with 7-Zip, embedded packages released automatically; 7-Zip is embedded in the exe, no installation needed
 * Built-in Chinese/English support, no external translation files needed
 * Help button in the settings window opens the help page in the default browser; Chinese and English pages are embedded in the exe, the one matching the Windows UI language is chosen automatically, and it is extracted to the temp folder on first use (a `help_zh.html` / `help_en.html` next to the exe overrides the built-in page)
 * Log file
@@ -48,6 +50,7 @@ GitUpdater/
   README_EN.md
   build.ps1                 ; Build script (cleans build/, compiles, outputs GitUpdater.exe)
   gitupdater.ico            ; Application icon
+  docs/                     ; Design and implementation documents (tech docs)
   trunk/win32/
     GitUpdater.au3          ; Entry script (globals, Main)
     include/                ; Modules grouped by feature
@@ -55,18 +58,22 @@ GitUpdater/
       log.au3               ; Logging, error dialogs, exit
       helpers.au3           ; Path, folder and process helpers
       config.au3            ; Configuration load/save (gitupdater.ini)
-      net.au3               ; Network layer (libcurl: release API requests and asset download, proxy)
+      net.au3               ; Network layer (libcurl: release API requests and asset download, proxy, segmented download and resume)
       accel.au3             ; Accelerated download links (built-in GitHub download accelerators, custom accelerator)
-      http.au3              ; HTTP client wrapper (headers, token, logging)
+      http.au3              ; HTTP client wrapper (headers, logging)
       json.au3              ; JSON reading
       gitsource.au3         ; Repository URL parsing, host detection and release info
       assets.au3            ; Release asset name matching
       download.au3          ; Download and progress window
-      archive.au3           ; Extraction and file installation
+      archive.au3           ; Extraction and file installation (incl. exe installer probing/extraction, embedded 7-Zip)
       ui.au3                ; Settings, confirmation and status windows
-    lib/                    ; Embedded libcurl (packed into the exe at build time, unpacked to %TEMP% at runtime)
-      libcurl-x64.dll
+    lib/                    ; Embedded third-party components (packed into the exe at build time, unpacked to %TEMP% at runtime)
+      libcurl-x64.dll       ; Networking (libcurl)
       LICENSE-curl.txt
+      7zip/                 ; Embedded 7-Zip (used for exe installer probing/extraction, released on first use)
+        7z.exe
+        7z.dll
+        LICENSE-7zip.txt
     help_zh.html            ; Chinese help page source, embedded into the exe (extracted to %TEMP% when shown)
     help_en.html            ; English help page source, embedded into the exe (chosen by the UI language)
     gitupdater.ini.example  ; Configuration example
@@ -143,7 +150,6 @@ You can also add `--settings` at startup to reopen the settings window; "Ok" sav
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `LogFile` | `gitupdater.log` | Log file path; leave empty to disable logging |
 | `AutoUpdate` | `yes` | `yes`: install the download right away after it finishes; `no`: the window shows a hint and an "Update" button after the download — click Update to install, or close the window to keep the file |
 
 ### `[Internet]`
@@ -154,10 +160,13 @@ You can also add `--settings` at startup to reopen the settings window; "Ok" sav
 | `AssetFile` | empty | **Required**, release asset file name; supports `[$ver]` / `[$tag]` placeholders |
 | `UserAgent` | `GitUpdater/1.0` | User-Agent for release host API requests |
 | `DownloadRetries` | `2` | Number of retries on download failure (total attempts = retries + 1) |
+| `DownloadSegments` | `4` | Number of parallel segments for segmented downloads; `1` disables segmentation (single connection) |
+| `SegmentThreshold` | `10485760` | Files smaller than this size (10 MB by default) are never segmented and always use a single connection |
 | `ProxyMode` | `system` | `system` follows the Windows/IE proxy settings; `manual` uses `ProxyServer`; `none` connects directly. The settings checkbox maps to `manual` / `system` |
 | `ProxyServer` | empty | Manual proxy address, protocol detected from the scheme: `http://127.0.0.1:7890`, `socks5://127.0.0.1:1080`, `socks5h://127.0.0.1:1080`; a bare `host:port` is treated as HTTP |
 | `ProxyBypass` | empty | Hosts that skip the proxy, separated by `;` or `,` (e.g. `localhost,127.0.0.1,*.local`); usually left empty |
 | `AccelEnabled` | `no` | `yes`: rewrite GitHub download links with the built-in accelerators (faster downloads); `no`: download directly. The settings checkbox "Use built-in accelerators for download links" |
+| `AccelSelected` | `https://gh-proxy.org/` | The built-in accelerator used when `AccelEnabled=yes`; must be one of the 4 built-in addresses (picked in the settings drop-down); any other value falls back to the default |
 | `AccelCustom` | empty | Custom accelerator address (same format as the built-in ones, e.g. `https://gh.example.com/`); used when the custom accelerator checkbox (`AccelCustomEnabled=yes`) is ticked |
 | `AccelCustomEnabled` | `no` | `yes`: use the custom accelerator (independent of `AccelEnabled`; when both are ticked the custom one is tried first); `no`: do not use it |
 
@@ -176,8 +185,8 @@ Every request (release API and asset download) is made by the embedded libcurl, 
 Accelerated downloads are a different thing from the proxy above and do not conflict with it; both can be active at the same time: the proxy decides *how to connect*, the accelerator decides *which address to download from*.
 
 * With an accelerator option ticked, GitHub download links are rewritten to `accelerator address + original link`, e.g. `https://gh-proxy.org/https://github.com/owner/repo/releases/download/v1/file.zip`.
-* "Use built-in accelerators for download links" and "Custom accelerator" are two independent options with no parent/child relation: tick built-in only -> the 4 predefined accelerators are used; tick custom only -> only the custom one is used; tick both -> both are used and the custom one is tried first.
-* The 4 built-in accelerators (`gh-proxy.org`, `v4.gh-proxy.org`, `v6.gh-proxy.org`, `cdn.gh-proxy.org`) come from [gh-proxy.com](https://gh-proxy.com/), are fixed and read-only (listed in a "?" tooltip in the settings window), and are tried in order; when all of them fail the download falls back to the direct link.
+* "Use built-in accelerators for download links" and "Custom accelerator" are two independent options with no parent/child relation: tick built-in only -> the built-in accelerator selected in the drop-down is used; tick custom only -> only the custom one is used; tick both -> both are used and the custom one is tried first.
+* The 4 built-in accelerators (`gh-proxy.org`, `v4.gh-proxy.org`, `v6.gh-proxy.org`, `cdn.gh-proxy.org`) come from [gh-proxy.com](https://gh-proxy.com/), are fixed and read-only, and one of them is picked in the settings drop-down; when it fails the download falls back to the direct link.
 * Only GitHub download links are accelerated; Gitea/Forgejo/GitLab downloads are unaffected and stay direct.
 * Release API requests (update checks) do not go through the accelerators; they still use the proxy settings above.
 * The accelerator only rewrites the download link; the connection itself still uses the configured proxy (system or custom), so both can be active at the same time.
@@ -188,13 +197,10 @@ Accelerated downloads are a different thing from the proxy above and do not conf
 | --- | --- | --- |
 | `StripRootFolder` | `yes` | If the archive has only one top-level folder, automatically moves its contents to the install directory |
 | `DeleteDownloadedFiles` | `yes` | Deletes downloaded files after successful archive extraction; download-only mode keeps the file |
-| `BinPath` | empty | Path inside the archive to extract (relative to archive root). Empty means extract all contents; `BIN` means extract only the `BIN` directory; `foo/bar` means extract the `foo/bar` path. Both `/` and `\` work as separators and leading/trailing slashes are ignored (`foo\bar\` is the same as `foo/bar`) |
-
-### `[Error]`
-
-| Key | Default | Description |
-| --- | --- | --- |
-| `SupressInetRead` | `no` | When `yes`, suppresses network error dialogs; fatal errors still show a prompt |
+| `ExtractMode` | `none` | Extract mode: `none` = extract everything directly (exe files are download only); `archive` = extract a specific path inside the archive by `BinPath`; `exe` = probe and extract exe installers, extracting the embedded package by `ExeInnerName`. Corresponds to the checkbox + drop-down + input row in the settings window |
+| `BinPath` | empty | Used when `ExtractMode=archive`: path inside the archive to extract (relative to archive root). Empty means extract all contents; `BIN` means extract only the `BIN` directory; `foo/bar` means extract the `foo/bar` path. Both `/` and `\` work as separators and leading/trailing slashes are ignored (`foo\bar\` is the same as `foo/bar`) |
+| `ExeInnerName` | empty | Used when `ExtractMode=exe`: name or wildcard of the embedded package inside the exe installer (e.g. `app-64.7z`, `*.nupkg`). Empty = auto-scan all known archive types (`.7z`, `.zip`, `.nupkg`, `.msi`, `.cab`, ...) |
+| `ExtractExe` | `no` | Legacy key, kept for compatibility. `ExtractMode` takes precedence when present |
 
 ### `[Meta]`
 
@@ -218,13 +224,17 @@ The following configuration keys are now ignored:
 * `ExtractCommand`: Now auto-extracts based on archive format
 * `ReleaseTag`: Fixed to read the first entry of Releases
 * `AssetPattern`: Replaced by `AssetFile`, supports `[$ver]` / `[$tag]`
-* `ApiToken`: Anonymous GitHub access (sent to GitHub hosts only)
+* `ApiToken`: Anonymous GitHub access
 * `TranslationFile`: Chinese/English built-in
+* `LogFile`: The log is always written to `gitupdater.log` next to the exe
+* `SupressInetRead`: Error dialogs can no longer be silenced (fatal errors always show a prompt)
 
 ### New configuration keys
 
 * `DownloadRetries`: Number of retries on download failure, default `2`
-* `BinPath`: Path inside the archive to extract, default empty (extract all contents)
+* `DownloadSegments` / `SegmentThreshold`: Segment count and size threshold for segmented parallel downloads, default `4` / `10485760`
+* `AccelEnabled` / `AccelSelected` / `AccelCustom` / `AccelCustomEnabled`: Accelerated downloads (built-in accelerator drop-down selection + custom accelerator)
+* `ExtractMode` / `ExeInnerName`: Extract mode (extract all / extract by `BinPath` / probe and extract exe installers) and the embedded package name inside the exe
 
 ## Asset File Placeholders
 
@@ -268,9 +278,11 @@ GitUpdater handles files automatically based on the file extension, no extractio
 | `.tar` / `.tar.gz` / `.tgz` | Windows built-in tar |
 | `.tar.bz2` / `.tbz2` / `.tbz` | Windows built-in tar |
 | `.tar.xz` / `.txz` | Windows built-in tar |
+| `.exe` (with `ExtractMode=exe` enabled) | Probes and extracts installers (NSIS, Inno Setup, MSI, SFX, ...), embedded packages released automatically |
 | Other formats | **Download only**, no extraction, no execution |
 
-* For 7z/rar, GitUpdater searches for 7-Zip first; if not found, it tries Windows tar and reports an error if that also fails.
+* For 7z/rar, GitUpdater searches for a system-installed 7-Zip first; if not found, it tries Windows tar and reports an error if that also fails.
+* exe probing/extraction uses the embedded 7-Zip (no installation needed), released to `%TEMP%\GitUpdater_7zip\` on first use.
 * Download-only mode keeps the downloaded file even if `DeleteDownloadedFiles=yes`.
 * Only after successful archive extraction does `DeleteDownloadedFiles` determine whether to delete the file.
 * Installers like `setup.exe` and `.msi` are never run automatically.
@@ -332,10 +344,11 @@ GitUpdater.exe --force
    * "Settings" → open the settings window: "Ok" saves and shows the check window again with a new check; "Cancel" returns to the check window
 10. Show download progress and download the asset; retry on failure according to `DownloadRetries`. A failed or canceled segmented download keeps its partial file and progress file; retries and the next run continue from the breakpoint.
 11. If "Update automatically after the download finishes" is ticked (default), continue below; otherwise the window shows a hint and an Update button: click Update to install, click Close or close the window to keep the file and exit.
-12. Process the downloaded file based on extension:
+12. Process the downloaded file based on its extension and `ExtractMode`:
     * zip / 7z / rar / tar / tar.gz / tar.bz2 / tar.xz → auto-extract
+    * exe (with `ExtractMode=exe`) → probed with 7-Zip; extracted if it is an installer, download only if the probe fails
     * Other formats → download only
-13. Extract the specified path from the archive based on `BinPath` configuration (empty means extract all contents).
+13. With `ExtractMode=archive`, extract the specified path from the archive based on `BinPath` (empty means extract all contents); with `ExtractMode=exe`, extract the embedded package based on `ExeInnerName` (empty means auto-scan).
 14. Remove old version directories (directories with a different version number).
 15. Write `LastUpdatedVersion`, clean up downloaded files according to rules.
 16. Show "Update complete" or "Download complete", wait for user to click "Close" before exiting.
@@ -349,12 +362,13 @@ GitUpdater.exe --force
 * The process name is derived from the repository name; if the actual process name differs, the check may not work, and file-in-use errors will occur.
 * No semantic version comparison; only tag strings are compared.
 * Non-archive formats are downloaded only; files are kept.
-* 7z/rar extraction requires 7-Zip to be installed; zip and tar formats use Windows built-in tools.
-* Unauthenticated GitHub API rate limit is approximately 60 requests per hour; no Token needed. `ApiToken` is only sent to GitHub hosts, never to other sites.
+* 7z/rar extraction requires a system-installed 7-Zip; zip and tar formats use Windows built-in tools; exe installer probing/extraction uses the embedded 7-Zip, no installation needed.
+* Unauthenticated GitHub API rate limit is approximately 60 requests per hour; access is anonymous, no Token needed.
 * If installed in protected directories like `Program Files`, you may need to run as administrator.
 * The interface language is automatically selected based on Windows display language; no external translation files.
 * The source file contains Chinese strings and must be saved as **UTF-8 with BOM**.
 * On download failure, automatic retries are performed; total attempts = `DownloadRetries` + 1.
+* Segmented parallel downloads: files larger than `SegmentThreshold` (10 MB by default) are first probed with a HEAD request for Range support; if supported, they are split into `DownloadSegments` segments (4 by default) and downloaded in parallel; otherwise (or for smaller files) a single connection is used.
 * Resume: during a segmented download, progress is saved to a progress file `<file name>.gitupdater` next to the download file (every 5 seconds). After an interrupted download (cancel, failure, crash, reboot), the next run resumes from the breakpoint without re-checking the repository; a progress file that does not match its target file is discarded and the download starts over; the progress file is deleted automatically when the download completes.
 * After successful archive extraction, the downloaded file is deleted according to `DeleteDownloadedFiles`.
 * Download-only mode (non-archive formats) always keeps the downloaded file.

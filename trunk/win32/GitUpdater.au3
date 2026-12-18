@@ -75,7 +75,7 @@ Global $g_iniFile = $g_workingDir & 'gitupdater.ini'
 ; Window geometry shared by every window (settings, check, asset prompts,
 ; download status), so the workflow never jumps in size.
 Global Const $g_winW = 520
-Global Const $g_winH = 520
+Global Const $g_winH = 600
 
 ; Settings (defaults are used on the first run and then written to the ini)
 Global $g_softwareUrl = ''
@@ -85,14 +85,15 @@ Global $g_processName = ''
 Global $g_deleteDownloaded = 'yes'
 Global $g_stripRoot = 'yes'
 Global $g_binPath = ''
+Global $g_extractExe = 'no'
+Global $g_exeInnerName = ''
+Global $g_extractMode = 'none'   ; 'none' | 'archive' | 'exe'
 Global $g_autoUpdate = 'yes'
 Global $g_logFile = 'gitupdater.log'
-Global $g_apiToken = ''
 Global $g_userAgent = 'GitUpdater/1.0'
 Global $g_downloadRetries = 2
 Global $g_downloadSegments = 4
 Global $g_segmentThreshold = 10485760
-Global $g_suppressErrors = 'no'
 Global $g_proxyMode = 'system'
 Global $g_proxyServer = ''
 Global $g_proxyBypass = ''
