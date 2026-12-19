@@ -459,6 +459,13 @@ Func _AbortCheck()
 	okExit()
 EndFunc
 
+; Status-line text for a finished check: the skip note (releases without
+; downloadable assets) comes first, then the state's own hint.
+Func _CheckStatusHint($hint)
+	If $g_checkSkippedNote = '' Then Return $hint
+	Return $g_checkSkippedNote & @CRLF & $hint
+EndFunc
+
 ; Display the result of a finished check in the window: update available,
 ; already up to date, or the error details with a retry button.
 Func ShowCheckResult($state)
@@ -486,7 +493,7 @@ Func ShowCheckResult($state)
 			GUICtrlSetData($g_checkVersionCtrl, T('Latest version: ', '最新版本：') & $g_checkVersionLabel)
 			GUICtrlSetState($g_checkVersionCtrl, $GUI_SHOW)
 			GUICtrlSetColor($g_checkStatusLabel, 0x666666)
-			GUICtrlSetData($g_checkStatusLabel, T('Repository or asset changed? Redefine the configuration.', '仓库或资源文件有变化？可以重新定义配置。'))
+			GUICtrlSetData($g_checkStatusLabel, _CheckStatusHint(T('Repository or asset changed? Redefine the configuration.', '仓库或资源文件有变化？可以重新定义配置。')))
 			GUICtrlSetState($g_checkStatusLabel, $GUI_SHOW)
 			GUICtrlSetState($g_checkCloseButton, $GUI_SHOW)
 			GUICtrlSetState($g_checkCloseButton, $GUI_FOCUS)
@@ -499,6 +506,13 @@ Func ShowCheckResult($state)
 			GUICtrlSetData($g_checkVersionCtrl, T('Available: ', '可用版本：') & $g_checkVersionLabel)
 			GUICtrlSetState($g_checkCurrentLabel, $GUI_SHOW)
 			GUICtrlSetState($g_checkVersionCtrl, $GUI_SHOW)
+			; Releases without downloadable assets were skipped: tell the
+			; user which ones, in the grey status line.
+			If $g_checkSkippedNote <> '' Then
+				GUICtrlSetColor($g_checkStatusLabel, 0x666666)
+				GUICtrlSetData($g_checkStatusLabel, $g_checkSkippedNote)
+				GUICtrlSetState($g_checkStatusLabel, $GUI_SHOW)
+			EndIf
 			; The Close button is visible while checking; the update prompt
 			; replaces it with Yes/No.
 			GUICtrlSetState($g_checkCloseButton, $GUI_HIDE)

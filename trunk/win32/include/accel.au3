@@ -130,6 +130,13 @@ Func _AccelTryDownload($url, $file, $size, $segments, $resume, $callback)
 		; Canceled by the user: keep the partial file and stop, like before.
 		If $err = 9 Then Return SetError(9, $status, False)
 		LogW('[WARN] Accelerator failed (' & $list[$i] & '), error=' & $err)
+		; Carry the resume state to the next accelerator: a failed segmented
+		; attempt keeps its per-segment progress in $g_netSegProgress, so the
+		; next attempt continues from it instead of starting over. Without
+		; this the download would restart from 0 on every channel switch.
+		; (NetDownloadSegmented falls back to a fresh start on its own when
+		; the file is missing or has the wrong size.)
+		$resume = _AccelCanResume($file, $size, $segments)
 	Next
 
 	; Every accelerator failed: fall back to the direct URL.
@@ -140,15 +147,35 @@ Func _AccelTryDownload($url, $file, $size, $segments, $resume, $callback)
 	Return SetError($err, $status, $ok)
 EndFunc
 
+; True when a failed attempt left resumable per-segment progress: the target
+; file exists at the full (preallocated) size and $g_netSegProgress holds one
+; value per segment. Used to carry the resume state across accelerator
+; switches inside one _AccelTryDownload run.
+Func _AccelCanResume($file, $size, $segments)
+	If $size <= 0 Or $segments < 1 Then Return False
+	If Not FileExists($file) Then Return False
+	If FileGetSize($file) <> $size Then Return False
+	If Not IsArray($g_netSegProgress) Then Return False
+	If UBound($g_netSegProgress) <> $segments Then Return False
+	Return True
+EndFunc
+
 ; Run one download attempt (segmented or single) and return its result.
+; The error code and HTTP status of the download call are preserved for the
+; caller: reading @error after "Return $ok" would yield 0, because the
+; return statement itself clears it.
 Func _AccelRunDownload($url, $file, $size, $segments, $resume, $callback)
 	Local $ok = False
+	Local $err = 0
+	Local $status = 0
 	If $segments > 1 And $size > 0 Then
 		$ok = NetDownloadSegmented($url, $file, $size, $segments, $callback, $resume)
 	Else
 		$ok = NetDownload($url, $file, $callback, $size)
 	EndIf
-	Return $ok
+	$err = @error
+	$status = @extended
+	Return SetError($err, $status, $ok)
 EndFunc
 
 ; Probe Range support / Content-Length for $url through the first available

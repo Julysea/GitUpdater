@@ -144,22 +144,27 @@ Func GitLabProjectId($info)
 	Return StringReplace($info[2] & '/' & $info[3], '/', '%2F')
 EndFunc
 
+; Number of releases fetched for the fallback walk: the newest release may
+; carry no downloadable assets (e.g. an empty pre-release), so a short list
+; is fetched and the first release with assets wins.
+Global Const $g_releaseListCount = 2
+
 Func ReleaseApiUrl($provider, $info)
 	Switch $provider
 		Case 'gitea'
-			Return $info[0] & '/api/v1/repos/' & $info[2] & '/' & $info[3] & '/releases?limit=1'
+			Return $info[0] & '/api/v1/repos/' & $info[2] & '/' & $info[3] & '/releases?limit=' & $g_releaseListCount
 		Case 'gitlab'
-			Return $info[0] & '/api/v4/projects/' & GitLabProjectId($info) & '/releases?per_page=1'
+			Return $info[0] & '/api/v4/projects/' & GitLabProjectId($info) & '/releases?per_page=' & $g_releaseListCount
 		Case 'ghe'
-			Return $info[0] & '/api/v3/repos/' & $info[2] & '/' & $info[3] & '/releases?per_page=1'
+			Return $info[0] & '/api/v3/repos/' & $info[2] & '/' & $info[3] & '/releases?per_page=' & $g_releaseListCount
 		Case Else
-			Return 'https://api.github.com/repos/' & $info[2] & '/' & $info[3] & '/releases?per_page=1'
+			Return 'https://api.github.com/repos/' & $info[2] & '/' & $info[3] & '/releases?per_page=' & $g_releaseListCount
 	EndSwitch
 EndFunc
 
-; Fetch the newest release as JSON. Sets $g_repoProvider for the asset parser.
-; Transport errors (proxy hiccup, TLS reset, DNS) are retried: a single
-; transient failure should not pop the error dialog.
+; Fetch the newest releases as a JSON array. Sets $g_repoProvider for the
+; asset parser. Transport errors (proxy hiccup, TLS reset, DNS) are retried:
+; a single transient failure should not pop the error dialog.
 Func FetchRelease()
 	Local $info = ParseRepoUrl($g_softwareUrl)
 	Local $provider = ''
@@ -182,9 +187,10 @@ Func FetchRelease()
 	EndIf
 	$g_repoProvider = $provider
 
-	; Take the first entry of the public releases list. This follows the
-	; "Releases" page (including pre-releases), instead of "latest" which only
-	; returns stable releases.
+	; Take the head of the public releases list. This follows the "Releases"
+	; page (including pre-releases), instead of "latest" which only returns
+	; stable releases. The caller walks the list and picks the first release
+	; that actually carries downloadable assets.
 	$url = ReleaseApiUrl($provider, $info)
 
 	For $attempt = 1 To 3

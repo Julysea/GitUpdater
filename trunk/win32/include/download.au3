@@ -122,7 +122,7 @@ Func ResetDownloadSpeed()
 	$g_downloadLastSpeedText = ''
 EndFunc
 
-Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
+Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody, $releaseId = '', $publishedAt = '', $releaseUrl = '')
 	Local $remoteSize = $assetSize
 	Local $downloadError = 0
 	Local $changelogText = PrepareNotes($releaseBody)
@@ -139,8 +139,13 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 
 	; Store the display metadata so the sidecar progress file can carry it and
 	; a later run can resume this download directly (without re-checking).
+	; The release identity is stored too, so a resumed update writes the same
+	; LastReleaseId/LastReleasePublishedAt/LastReleaseUrl to the ini.
 	$g_netSegMetaTag = $tag
 	$g_netSegMetaBody = $releaseBody
+	$g_netSegMetaId = $releaseId
+	$g_netSegMetaPub = $publishedAt
+	$g_netSegMetaUrl = $releaseUrl
 
 	$g_statusForm = GUICreate($g_tStatusFormTitle & ' - ' & GetSoftwareName($g_softwareUrl), $g_winW, $g_winH)
 	$g_statusDescription = GUICtrlCreateLabel($g_tStatusDownloadLabel & $g_tColon, 8, 8, 110, 17)
@@ -312,11 +317,9 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody)
 		; Decide whether the next attempt can resume from the partial file.
 		; The segmented downloader keeps per-segment progress in
 		; $g_netSegProgress; the file must still exist at the full size.
-		$segResume = False
-		If $useSegmented And $remoteSize > 0 And FileExists($g_downloadFile) And FileGetSize($g_downloadFile) = $remoteSize And IsArray($g_netSegProgress) Then
-			$segResume = True
-			LogW('Next attempt will resume from the partial file')
-		EndIf
+		; (Same check as the accelerator-switch resume in accel.au3.)
+		$segResume = _AccelCanResume($g_downloadFile, $remoteSize, $g_downloadSegments)
+		If $segResume Then LogW('Next attempt will resume from the partial file')
 	Next
 
 	; Canceled during the retry pause (the wait loop above): leave the same

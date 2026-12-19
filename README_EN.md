@@ -325,11 +325,11 @@ GitUpdater.exe --force
    * Any failure is shown in the same window with a "Retry" button to check again and "Settings" to fix the configuration
    * The check lasts at most 10 seconds; a timeout is shown with its reason. While checking, "Close" or the window's X stops the check and exits immediately
 5. Detect the release host from the URL and call the matching API:
-   * GitHub: `GET https://api.github.com/repos/{owner}/{repo}/releases?per_page=1`
-   * Gitea/Forgejo: `GET {site}/api/v1/repos/{owner}/{repo}/releases?limit=1`
-   * GitLab: `GET {site}/api/v4/projects/{group%2Frepo}/releases?per_page=1`
-   * Take the first entry of the Releases list
-6. Read `tag_name`, the release notes (`body`, or `description` on GitLab), and `assets`; when there are no attachments, use the links from the release notes instead.
+   * GitHub: `GET https://api.github.com/repos/{owner}/{repo}/releases?per_page=2`
+   * Gitea/Forgejo: `GET {site}/api/v1/repos/{owner}/{repo}/releases?limit=2`
+   * GitLab: `GET {site}/api/v4/projects/{group%2Frepo}/releases?per_page=2`
+   * Take the first entry of the Releases list that carries downloadable assets; when the newest release has none it is skipped (and reported in the check window) in favour of the next one
+6. Read `tag_name`, the release notes (`body`, or `description` on GitLab), and `assets`; when there are no attachments, use the links from the release notes instead. When no release in the list has assets, the error details list every checked release (name, pre-release marker, publish date, link).
 7. Replace `[$ver]` / `[$tag]`, match assets by full file name.
 8. Compare the latest tag with `LastUpdatedVersion` (and verify `LastUpdatedRepo` still matches the configured repository):
    * Same and no `--force` → the check window shows "Already up to date" (the same window as for an update; the buttons become "Settings" and "Close"):

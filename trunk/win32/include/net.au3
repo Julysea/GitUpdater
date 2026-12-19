@@ -80,11 +80,17 @@ Global $g_netSegProgress = 0 ; array: bytes received per segment after the last
 Global $g_netSegMetaTag = ''  ; version label written into the progress file
 Global $g_netSegMetaBody = '' ; release notes written into the progress file
 Global $g_netSegMetaVersion = '' ; effective version written into the progress file
+Global $g_netSegMetaId = ''    ; release id written into the progress file
+Global $g_netSegMetaPub = ''   ; release publish time written into the progress file
+Global $g_netSegMetaUrl = ''   ; release page URL written into the progress file
 Global $g_netSegResumeUrl = ''  ; target file of the last _NetSegProgressFind
 Global $g_netSegResumeSize = 0
 Global $g_netSegResumeTag = ''
 Global $g_netSegResumeBody = ''
 Global $g_netSegResumeVersion = ''
+Global $g_netSegResumeId = ''  ; release id of the last _NetSegProgressFind
+Global $g_netSegResumePub = '' ; release publish time of the last _NetSegProgressFind
+Global $g_netSegResumeReleaseUrl = '' ; release page URL of the last _NetSegProgressFind
 Global $g_netSegDirectResume = False ; True when Main() found an interrupted download
 Global $g_curlHeaderCb = 0   ; registered header capture callback
 Global $g_curlHeaderBuf = 0  ; DllStruct buffer for captured headers
@@ -841,6 +847,13 @@ Func _NetSegProgressSave($file, $url, $totalSize, $segments, $quiet = False)
 	; storing. Decoded again in _NetSegProgressRead.
 	IniWrite($pf, 'Progress', 'ReleaseBody', _NetSegEncodeNotes($g_netSegMetaBody))
 	IniWrite($pf, 'Progress', 'EffectiveVersion', $g_netSegMetaVersion)
+	; Release identity: a resumed update must be able to write the same
+	; LastReleaseId/LastReleasePublishedAt/LastReleaseUrl to the ini as a
+	; normally checked update, otherwise the next check would treat the
+	; just-installed release as "republished" and prompt again.
+	IniWrite($pf, 'Progress', 'ReleaseId', $g_netSegMetaId)
+	IniWrite($pf, 'Progress', 'PublishedAt', $g_netSegMetaPub)
+	IniWrite($pf, 'Progress', 'ReleaseUrl', $g_netSegMetaUrl)
 	For $i = 0 To $segments - 1
 		IniWrite($pf, 'Progress', 'Seg' & $i, $g_segReceived[$i])
 	Next
@@ -884,6 +897,10 @@ Func _NetSegProgressRead($pf, $totalSize, $segments)
 	$g_netSegResumeTag = IniRead($pf, 'Progress', 'Tag', '')
 	$g_netSegResumeBody = _NetSegDecodeNotes(IniRead($pf, 'Progress', 'ReleaseBody', ''))
 	$g_netSegResumeVersion = IniRead($pf, 'Progress', 'EffectiveVersion', '')
+	; Release identity (empty in progress files written by older versions).
+	$g_netSegResumeId = IniRead($pf, 'Progress', 'ReleaseId', '')
+	$g_netSegResumePub = IniRead($pf, 'Progress', 'PublishedAt', '')
+	$g_netSegResumeReleaseUrl = IniRead($pf, 'Progress', 'ReleaseUrl', '')
 	LogW('Loaded download progress: ' & $have & ' of ' & $totalSize & ' bytes')
 	Return True
 EndFunc

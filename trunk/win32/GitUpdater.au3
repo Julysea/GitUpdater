@@ -145,6 +145,10 @@ Global $g_checkPublishedAt = ''
 Global $g_checkPatternIndex = -1
 Global $g_checkCurrent = ''
 Global $g_checkDetails = ''
+; Note shown when releases without downloadable assets were skipped before
+; the selected one ('' = nothing skipped). Filled by RunUpdateCheck, shown
+; by ShowCheckResult.
+Global $g_checkSkippedNote = ''
 
 ; Translations
 Global $g_tOKButton = '&Ok'
@@ -251,11 +255,16 @@ Func Main()
 		$releaseBody = $g_netSegResumeBody
 		$effectiveVersion = $g_netSegResumeVersion
 		$versionLabel = $g_netSegResumeTag
+		; Release identity from the progress file, so the completed update
+		; writes the same ini records as a normally checked one.
+		$releaseId = $g_netSegResumeId
+		$publishedAt = $g_netSegResumePub
+		$releaseUrl = $g_netSegResumeReleaseUrl
 		$g_netSegMetaVersion = $effectiveVersion
 		; Derive the asset name (filename) from the target path for archive detection.
 		$assetName = StringRegExpReplace($resumeFile, '^.*[\\/]', '')
 
-		If Not DownloadAsset($assetUrl, $assetSize, $versionLabel, $releaseBody) Then
+		If Not DownloadAsset($assetUrl, $assetSize, $versionLabel, $releaseBody, $releaseId, $publishedAt, $releaseUrl) Then
 			okExit()
 		EndIf
 	Else
@@ -358,7 +367,7 @@ Func Main()
 	LogW('Selected asset: ' & $assetName & ' (' & $assetSize & ' bytes)')
 
 	$g_netSegMetaVersion = $effectiveVersion
-	If Not DownloadAsset($assetUrl, $assetSize, $versionLabel, $releaseBody) Then
+	If Not DownloadAsset($assetUrl, $assetSize, $versionLabel, $releaseBody, $releaseId, $publishedAt, $releaseUrl) Then
 		okExit()
 	EndIf
 
@@ -473,6 +482,7 @@ Func RunUpdateCheck()
 	$g_checkPatternIndex = -1
 	$g_checkCurrent = ''
 	$g_checkDetails = ''
+	$g_checkSkippedNote = ''
 
 	$g_processName = GetProcessName($g_softwareUrl)
 	$g_installPath = ResolveDir($g_installDir)
@@ -528,19 +538,62 @@ Func RunUpdateCheck()
 		Return _CheckFailed($errorMsg)
 	EndIf
 
-	$tag = JsonGetString($json, 'tag_name')
-	$releaseUrl = JsonGetString($json, 'html_url')
-	$releaseBody = ReleaseBody($json)
-	If $tag = '' Then $tag = JsonGetString($json, 'name')
+	; Walk the fetched releases (newest first) and pick the first one that
+	; carries downloadable assets. A release without assets (e.g. an empty
+	; pre-release) is skipped and reported, so it cannot block the check.
+	Local $releases = JsonSplitArray($json)
+	Local $ri = 0
+	Local $rJson = ''
+	Local $rTag = ''
+	Local $rAssets = 0
+	Local $found = False
+	Local $skipped = 0
+	Local $skippedNames = ''
+	Local $checkedList = ''
+
+	For $ri = 0 To UBound($releases) - 1
+		$rJson = $releases[$ri]
+		$rTag = JsonGetString($rJson, 'tag_name')
+		If $rTag = '' Then $rTag = JsonGetString($rJson, 'name')
+		$rAssets = ParseReleaseAssets($rJson)
+
+		; Record every checked release for the error report below.
+		$checkedList &= _ReleaseListLine($rJson, $rTag, UBound($rAssets))
+
+		If UBound($rAssets) = 0 Then
+			$skipped += 1
+			If $skippedNames <> '' Then $skippedNames &= ', '
+			$skippedNames &= ($rTag = '' ? '(?)' : $rTag)
+			LogW('Skipped release "' & $rTag & '": no downloadable assets')
+			ContinueLoop
+		EndIf
+
+		; First release with assets wins.
+		$found = True
+		$tag = $rTag
+		$releaseUrl = JsonGetString($rJson, 'html_url')
+		$releaseBody = ReleaseBody($rJson)
+		$assets = $rAssets
+		$json = $rJson
+		ExitLoop
+	Next
+
+	If Not $found Then
+		; Nothing usable in the fetched list. Report every release that was
+		; checked, so it is visible which releases were considered.
+		Local $msg = T('The release does not contain any downloadable assets:', '该 Release 没有可下载的资源：') & @CRLF & $g_softwareUrl
+		If $checkedList <> '' Then
+			$msg &= @CRLF & @CRLF & T('Checked releases (none has downloadable assets):', '已检查的 Release（均无可下载资源）：') & @CRLF & $checkedList
+		EndIf
+		Return _CheckFailed($msg)
+	EndIf
 	If $tag = '' Then
 		Return _CheckFailed(T('The release does not contain a version tag:', '该 Release 中没有版本标签：') & @CRLF & $g_softwareUrl)
 	EndIf
 
-	; Parse the assets: the effective version below is derived from the asset
-	; names, and the list is needed for the update check anyway.
-	$assets = ParseReleaseAssets($json)
-	If UBound($assets) = 0 Then
-		Return _CheckFailed(T('The release does not contain any downloadable assets:', '该 Release 没有可下载的资源：') & @CRLF & $g_softwareUrl)
+	If $skipped > 0 Then
+		$g_checkSkippedNote = T('Skipped ' & $skipped & ' release(s) without downloadable assets: ', '已跳过 ' & $skipped & ' 个无可下载资源的 Release：') & $skippedNames
+		LogW($g_checkSkippedNote & '; using "' & $tag & '"')
 	EndIf
 
 	; Effective version: what the user sees and what "already up to date"
@@ -590,7 +643,15 @@ Func RunUpdateCheck()
 		$iniId = IniRead($g_iniFile, 'General', 'LastReleaseId', '')
 		$iniPub = IniRead($g_iniFile, 'General', 'LastReleasePublishedAt', '')
 		If $iniId <> '' Or $iniPub <> '' Then
-			$sameRelease = ($iniId = $releaseId) And ($iniPub = $publishedAt)
+			; A record without a release id (written before the id was stored,
+			; or by an interrupted update that resumed) cannot match the id;
+			; fall back to the publish time alone so it is not reported as
+			; "republished" forever.
+			If $iniId = '' Then
+				$sameRelease = ($iniPub = $publishedAt)
+			Else
+				$sameRelease = ($iniId = $releaseId) And ($iniPub = $publishedAt)
+			EndIf
 		EndIf
 		If ($versionLabel <> $tag) Or $sameRelease Then
 			LogW('Already up to date: ' & $versionLabel)
@@ -619,4 +680,27 @@ Func _CheckFailed($msg)
 	LogW('[ERROR] ' & $msg)
 	$g_checkDetails = $msg
 	Return 'error'
+EndFunc
+
+; One line describing a checked release for the "no downloadable assets"
+; error report: tag (pre-release marker, publish date) and its page URL.
+Func _ReleaseListLine($rJson, $rTag, $assetCount)
+	Local $line = ''
+	Local $meta = ''
+	Local $pub = JsonGetString($rJson, 'published_at')
+	Local $url = JsonGetString($rJson, 'html_url')
+
+	; "prerelease" is a JSON boolean, so JsonGetString cannot read it.
+	If StringRegExp($rJson, '"prerelease"\s*:\s*true', 0) Then $meta &= T('pre-release', '预发布')
+	If $pub <> '' Then
+		; "2026-12-19T11:28:36Z" -> "2026-12-19"
+		$pub = StringLeft($pub, 10)
+		If $meta <> '' Then $meta &= ', '
+		$meta &= $pub
+	EndIf
+	If $meta <> '' Then $meta = ' (' & $meta & ')'
+
+	$line = '- ' & ($rTag = '' ? '(?)' : $rTag) & $meta & ' [' & $assetCount & ']' & @CRLF
+	If $url <> '' Then $line &= '  ' & $url & @CRLF
+	Return $line
 EndFunc

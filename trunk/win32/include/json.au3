@@ -187,6 +187,60 @@ Func ExtractJsonArray($json, $key)
 	Return ''
 EndFunc
 
+; Split a JSON array into its top-level element strings (outer brackets
+; removed). Used to walk a releases list one release at a time.
+Func JsonSplitArray($arr)
+	Local $result[0]
+	Local $depth = 0
+	Local $inStr = False
+	Local $esc = False
+	Local $start = 2
+	Local $len = 0
+	Local $i = 0
+	Local $c = ''
+	$arr = StringStripWS($arr, 3)
+	$len = StringLen($arr)
+	If $len < 2 Or StringMid($arr, 1, 1) <> '[' Then Return $result
+	; Empty array: nothing between the brackets.
+	If StringLen(StringStripWS(StringMid($arr, 2, $len - 2), 3)) = 0 Then Return $result
+
+	; Start at 1 so the opening bracket is counted: elements of the top-level
+	; array then sit at depth 1 and only their separating commas split.
+	For $i = 1 To $len
+		$c = StringMid($arr, $i, 1)
+		If $inStr Then
+			If $esc Then
+				$esc = False
+			ElseIf $c = '\' Then
+				$esc = True
+			ElseIf $c = '"' Then
+				$inStr = False
+			EndIf
+		Else
+			Select
+				Case $c = '"'
+					$inStr = True
+				Case $c = '[' Or $c = '{'
+					$depth += 1
+				Case $c = ']' Or $c = '}'
+					$depth -= 1
+				Case $c = ','
+					If $depth = 1 Then
+						ReDim $result[UBound($result) + 1]
+						$result[UBound($result) - 1] = StringMid($arr, $start, $i - $start)
+						$start = $i + 1
+					EndIf
+			EndSelect
+			If $c = ']' And $depth = 0 Then ExitLoop
+		EndIf
+	Next
+
+	; Last element (the list is never empty when the brackets are balanced).
+	ReDim $result[UBound($result) + 1]
+	$result[UBound($result) - 1] = StringMid($arr, $start, $len - $start)
+	Return $result
+EndFunc
+
 ; Release notes are stored under "body" on GitHub/Gitea and under
 ; "description" on GitLab.
 Func ReleaseBody($json)

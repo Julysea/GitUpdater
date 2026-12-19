@@ -325,11 +325,11 @@ GitUpdater.exe --force
    * 任何一步失败都在同一窗口显示原因，可点"重试"重新检查，或点"重新定义配置"修改配置
    * 检查最多持续 10 秒，超时会显示超时原因；检查过程中点"关闭"或窗口右上角的叉可立即中断并退出
 5. 按网址识别发布平台，调用对应 API：
-   * GitHub：`GET https://api.github.com/repos/{owner}/{repo}/releases?per_page=1`
-   * Gitea/Forgejo：`GET {站点}/api/v1/repos/{owner}/{repo}/releases?limit=1`
-   * GitLab：`GET {站点}/api/v4/projects/{group%2Frepo}/releases?per_page=1`
-   * 取 Releases 列表第一条
-6. 读取 `tag_name`、更新说明（`body`，GitLab 为 `description`）和 `assets`；没有附件时改用更新说明里的下载链接。
+   * GitHub：`GET https://api.github.com/repos/{owner}/{repo}/releases?per_page=2`
+   * Gitea/Forgejo：`GET {站点}/api/v1/repos/{owner}/{repo}/releases?limit=2`
+   * GitLab：`GET {站点}/api/v4/projects/{group%2Frepo}/releases?per_page=2`
+   * 按 Releases 列表顺序（最新在前）取第一个有可下载资源的 Release；最新的 Release 没有资源时跳过并顺延，检查窗口会提示跳过了哪些
+6. 读取 `tag_name`、更新说明（`body`，GitLab 为 `description`）和 `assets`；没有附件时改用更新说明里的下载链接。列表中所有 Release 都没有资源时，错误详情会列出已检查的每个 Release（名称、预发布标记、发布日期、链接）。
 7. 替换 `[$ver]` / `[$tag]`，按完整文件名匹配资源。
 8. 比较最新 tag 与 `LastUpdatedVersion`（并校验 `LastUpdatedRepo` 是否仍是当前仓库）：
    * 相同且没有 `--force` → 检查窗口显示"当前已是最新版本"（与有更新时是同一个窗口，按钮变为"重新定义配置"和"关闭"）：
