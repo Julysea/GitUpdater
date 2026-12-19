@@ -562,7 +562,9 @@ Func RunUpdateCheck()
 
 	; Fallback change detection for moving tags: even when no version can be
 	; extracted, a new release id or publish time means the release changed.
-	$releaseId = JsonGetString($json, 'id')
+	; The release id is a JSON number on GitHub ("id": 487795243), so it
+	; needs the numeric reader; JsonGetString would always return ''.
+	$releaseId = JsonGetNumber($json, 'id')
 	$publishedAt = JsonGetString($json, 'published_at')
 
 	$g_checkJson = $json

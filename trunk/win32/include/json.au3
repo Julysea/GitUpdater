@@ -101,6 +101,54 @@ Func JsonGetString($json, $key)
 	Return ''
 EndFunc
 
+; Read a numeric JSON value (e.g. "id": 487795243). JsonGetString only
+; accepts quoted strings, and GitHub returns the release id as a number,
+; so a separate reader is needed for it.
+Func JsonGetNumber($json, $key)
+	Local $needle = '"' & $key & '"'
+	Local $pos = StringInStr($json, $needle)
+	Local $i = 0
+	Local $len = StringLen($json)
+	Local $c = ''
+	Local $start = 0
+	If $pos = 0 Then Return ''
+
+	$i = $pos + StringLen($needle)
+	While $i <= $len
+		$c = StringMid($json, $i, 1)
+		If $c = ' ' Or $c = @TAB Or $c = @CR Or $c = @LF Then
+			$i += 1
+		Else
+			ExitLoop
+		EndIf
+	WEnd
+	If $i > $len Or StringMid($json, $i, 1) <> ':' Then Return ''
+
+	$i += 1
+	While $i <= $len
+		$c = StringMid($json, $i, 1)
+		If $c = ' ' Or $c = @TAB Or $c = @CR Or $c = @LF Then
+			$i += 1
+		Else
+			ExitLoop
+		EndIf
+	WEnd
+	If $i > $len Then Return ''
+	$c = StringMid($json, $i, 1)
+	If $c <> '-' And Not ($c >= '0' And $c <= '9') Then Return ''
+
+	$start = $i
+	While $i <= $len
+		$c = StringMid($json, $i, 1)
+		If ($c >= '0' And $c <= '9') Or $c = '.' Or $c = '-' Or $c = '+' Or $c = 'e' Or $c = 'E' Then
+			$i += 1
+		Else
+			ExitLoop
+		EndIf
+	WEnd
+	Return StringMid($json, $start, $i - $start)
+EndFunc
+
 Func ExtractJsonArray($json, $key)
 	Local $needle = '"' & $key & '"'
 	Local $pos = StringInStr($json, $needle)
