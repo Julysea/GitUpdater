@@ -163,13 +163,13 @@ Func ShowSettings($mode = 'initial')
 	GUICtrlSetData($cboExtractMode, $g_tExtractModeArchive & '|' & $g_tExtractModeExe, $g_extractMode = 'exe' ? $g_tExtractModeExe : $g_tExtractModeArchive)
 	Local $lblExtractPath = GUICtrlCreateLabel('', 8, 312, 496, 16)
 	Local $edtExtractPath = GUICtrlCreateInput('', 8, 330, 496, 20)
-	Local $chkProxy = GUICtrlCreateCheckbox(T('Use a custom proxy', '使用自定义代理'), 8, 360, 120, 16)
-	Local $hintProxy = GUICtrlCreateLabel(T('Protocol: http:// or socks5://', '协议：http:// 或 socks5://'), 130, 362, 200, 14)
+	; Update-check proxy: the check is a small API request where only
+	; connectivity matters. Download proxy/accelerator settings live in the
+	; download window (they are only needed at download time).
+	Local $chkProxy = GUICtrlCreateCheckbox($g_tCheckProxyLabel, 8, 360, 200, 16)
+	Local $hintProxy = GUICtrlCreateLabel(T('Protocol: http:// or socks5://', '协议：http:// 或 socks5://'), 212, 362, 200, 14)
 	Local $lblProxyAddr = GUICtrlCreateLabel(T('Proxy address:', '代理地址：'), 8, 390, 70, 16)
-	Local $edtProxy = GUICtrlCreateInput($g_proxyServer, 82, 388, 422, 20)
-	; Width stops before the drop-down (x=150) so the two controls do not
-	; overlap: a wider checkbox would repaint over the drop-down on hover.
-	Local $chkAccel = GUICtrlCreateCheckbox(T('Use built-in accelerators for download links (faster downloads)', '使用内置加速代理'), 8, 420, 138, 16)
+	Local $edtProxy = GUICtrlCreateInput($g_checkProxyServer, 82, 388, 422, 20)
 	Local $btnOk = GUICtrlCreateButton($g_tOKButton, 416, 560, 80, 25, $WS_GROUP)
 	Local $btnCancel = GUICtrlCreateButton($g_tCancelButton, 330, 560, 80, 25, $WS_GROUP)
 	Local $btnHelp = GUICtrlCreateButton($g_tHelpButton, 8, 560, 80, 25, $WS_GROUP)
@@ -178,31 +178,6 @@ Func ShowSettings($mode = 'initial')
 	; still shows the default dropdown entry "压缩包处理", so it maps to
 	; 'archive' for the purpose of swapping input values.
 	Local $curMode = ($g_extractMode = 'none') ? 'archive' : $g_extractMode
-
-	; Accelerator options (always visible, no parent/child relation):
-	;   - "use built-in accelerators" ticked -> the built-in accelerator
-	;     selected in the drop-down below is used;
-	;   - "custom accelerator" ticked -> only the custom address is tried;
-	;   - both ticked -> the custom one first, then the selected built-in one.
-	; The drop-down with the four built-in accelerators sits on the same row
-	; as the checkbox (right of it); the gh-proxy.com link is to its right;
-	; the custom accelerator is on the next row.
-
-	Local $lblAccelSite = GUICtrlCreateLabel($ACCEL_SITE, 358, 420, 144, 17, $SS_NOTIFY)
-	GUICtrlSetColor($lblAccelSite, $g_linkColor)
-	GUICtrlSetFont($lblAccelSite, -1, 400, $g_linkUnderline)
-	GUICtrlSetCursor($lblAccelSite, $g_linkCursor)
-	GUICtrlSetTip($lblAccelSite, $ACCEL_SITE)
-	Local $nLink = UBound($g_linkRegistry)
-	ReDim $g_linkRegistry[$nLink + 1][2]
-	$g_linkRegistry[$nLink][0] = $lblAccelSite
-	$g_linkRegistry[$nLink][1] = $ACCEL_SITE
-	Local $cboAccel = GUICtrlCreateCombo('', 150, 418, 200, 200, BitOR($CBS_DROPDOWNLIST, $WS_VSCROLL))
-	GUICtrlSetData($cboAccel, _AccelJoinList($g_accelDefaults), $g_accelSelected)
-	; The input starts at x=150, aligned with the two drop-downs above; the
-	; checkbox width stops before it so the controls do not overlap.
-	Local $chkAccelCustom = GUICtrlCreateCheckbox(T('Custom accelerator', '自定义加速代理'), 8, 450, 138, 16)
-	Local $edtAccelCustom = GUICtrlCreateInput($g_accelCustom, 150, 448, 250, 20)
 
 	GUICtrlSetColor($hintSoftware, 0x666666)
 	GUICtrlSetColor($hintAsset1, 0x666666)
@@ -217,15 +192,12 @@ Func ShowSettings($mode = 'initial')
 	; The tip of $edtExtractPath is dynamic: it follows the mode selected in
 	; the drop-down (see _SetExtractPathTip below). No tip is set here.
 	GUICtrlSetTip($btnHelp, T('Open the help page (help.html) in your browser', '用浏览器打开帮助文件 help.html'))
-	GUICtrlSetTip($chkProxy, T('Unchecked: follow the Windows/IE proxy settings. Checked: use the address below.', '不勾选：跟随 Windows/IE 代理设置；勾选：使用下面的地址。'))
+	GUICtrlSetTip($chkProxy, T('Use a proxy for the update check (a small API request; only connectivity matters). Unchecked: direct connection.', '更新检测使用的网络代理（小数据量的 API 请求，只要通就行）。不勾选：直连。'))
 	GUICtrlSetTip($edtProxy, T('Proxy address. HTTP: http://127.0.0.1:7890 - SOCKS5: socks5://127.0.0.1:1080', '代理地址。HTTP：http://127.0.0.1:7890；SOCKS5：socks5://127.0.0.1:1080'))
-	GUICtrlSetTip($chkAccel, T('Uses the built-in accelerator selected in the drop-down below (one of the four from gh-proxy.com).', '使用下方下拉框选中的内置加速代理（gh-proxy.com 的四个之一）。'))
-	GUICtrlSetTip($cboAccel, T('The built-in accelerator to use when "use built-in accelerators" is ticked.', '勾选"使用内置加速代理"时使用的内置加速代理。'))
-	GUICtrlSetTip($chkAccelCustom, T('Uses only your own accelerator address (tried first when the built-in option is also ticked). The same format as the built-in ones, e.g. https://gh.example.com/', '只使用自己的加速代理地址（若同时勾选内置加速，则优先尝试）。格式与内置的相同，例如 https://gh.example.com/'))
-	GUICtrlSetTip($edtAccelCustom, T('Custom accelerator address, e.g. https://gh.example.com/', '自定义加速代理地址，例如 https://gh.example.com/'))
 
-	If $g_proxyMode = 'manual' Then
+	If $g_checkProxyEnabled = 'yes' Then
 		GUICtrlSetState($chkProxy, $GUI_CHECKED)
+		GUICtrlSetState($edtProxy, $GUI_ENABLE)
 	Else
 		GUICtrlSetState($edtProxy, $GUI_DISABLE)
 	EndIf
@@ -249,18 +221,6 @@ Func ShowSettings($mode = 'initial')
 		GUICtrlSetState($cboExtractMode, $GUI_DISABLE)
 		GUICtrlSetState($lblExtractPath, $GUI_DISABLE)
 		GUICtrlSetState($edtExtractPath, $GUI_DISABLE)
-	EndIf
-	If $g_accelEnabled = 'yes' Then
-		GUICtrlSetState($chkAccel, $GUI_CHECKED)
-		GUICtrlSetState($cboAccel, $GUI_ENABLE)
-	Else
-		GUICtrlSetState($cboAccel, $GUI_DISABLE)
-	EndIf
-	If $g_accelCustomEnabled = 'yes' Then
-		GUICtrlSetState($chkAccelCustom, $GUI_CHECKED)
-		GUICtrlSetState($edtAccelCustom, $GUI_ENABLE)
-	Else
-		GUICtrlSetState($edtAccelCustom, $GUI_DISABLE)
 	EndIf
 
 	LogW('Settings opened: ' & $mode)
@@ -314,25 +274,11 @@ Func ShowSettings($mode = 'initial')
 					Else
 						GUICtrlSetState($edtProxy, $GUI_DISABLE)
 					EndIf
-				Case $chkAccel
-					If GUICtrlRead($chkAccel) = $GUI_CHECKED Then
-						GUICtrlSetState($cboAccel, $GUI_ENABLE)
-					Else
-						GUICtrlSetState($cboAccel, $GUI_DISABLE)
-					EndIf
-				Case $chkAccelCustom
-					If GUICtrlRead($chkAccelCustom) = $GUI_CHECKED Then
-						GUICtrlSetState($edtAccelCustom, $GUI_ENABLE)
-					Else
-						GUICtrlSetState($edtAccelCustom, $GUI_DISABLE)
-					EndIf
 				Case $btnOk
 					If StringStripWS(GUICtrlRead($edtSoftware), 3) = '' Or StringStripWS(GUICtrlRead($edtAsset), 3) = '' Then
 						MsgBox($MB_ICONWARNING, 'GitUpdater', T('Please enter the repository URL and asset file.', '请填写仓库地址和资源文件。'))
 					ElseIf GUICtrlRead($chkProxy) = $GUI_CHECKED And StringStripWS(GUICtrlRead($edtProxy), 3) = '' Then
 						MsgBox($MB_ICONWARNING, 'GitUpdater', T('Please enter the proxy address, e.g. http://127.0.0.1:7890 or socks5://127.0.0.1:1080.', '请填写代理地址，例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080。'))
-					ElseIf GUICtrlRead($chkAccelCustom) = $GUI_CHECKED And StringStripWS(GUICtrlRead($edtAccelCustom), 3) = '' Then
-						MsgBox($MB_ICONWARNING, 'GitUpdater', T('Please enter the custom accelerator address, e.g. https://gh.example.com/', '请填写自定义加速代理地址，例如 https://gh.example.com/'))
 					Else
 						$g_softwareUrl = StringStripWS(GUICtrlRead($edtSoftware), 3)
 						$g_assetFile = StringStripWS(GUICtrlRead($edtAsset), 3)
@@ -359,16 +305,10 @@ Func ShowSettings($mode = 'initial')
 							$g_binPath = $pathVal
 							$g_exeInnerName = ''
 						EndIf
-						If GUICtrlRead($chkProxy) = $GUI_CHECKED Then
-							$g_proxyMode = 'manual'
-						Else
-							$g_proxyMode = 'system'
-						EndIf
-						$g_proxyServer = StringStripWS(GUICtrlRead($edtProxy), 3)
-						$g_accelEnabled = CheckboxValue($chkAccel)
-						$g_accelSelected = GUICtrlRead($cboAccel)
-						$g_accelCustomEnabled = CheckboxValue($chkAccelCustom)
-						$g_accelCustom = _AccelNormalize(GUICtrlRead($edtAccelCustom))
+						; Update-check proxy (the download proxy/accelerator
+						; settings live in the download window).
+						$g_checkProxyEnabled = CheckboxValue($chkProxy)
+						$g_checkProxyServer = StringStripWS(GUICtrlRead($edtProxy), 3)
 
 						; 确定 = save and return. The caller decides whether to
 						; check right away or exit.

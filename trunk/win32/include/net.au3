@@ -29,6 +29,9 @@ Global $g_curlTotal = 0
 Global $g_curlPumpGui = False   ; pump GUI messages inside the transfer loop
 Global $g_pumpGuiHook = ''      ; optional Call($hook, $msg) while pumping
 Global $g_netAbort = False      ; set by the hook to stop the running transfer
+Global $g_netPause = False      ; set by the download window's Pause button;
+                                ; the transfer loop exits with error 11 (paused)
+                                ; and the partial file + progress are kept
 
 Global Const $NET_CURL_DLL = 'libcurl-x64.dll'
 Global Const $NET_CURL_TMP = 'GitUpdater_libcurl_8.23.0.dll'
@@ -155,36 +158,31 @@ Func _NetNormalizeProxy($proxy)
 	Return 'http://' & $p
 EndFunc
 
-; Read [Internet] ProxyMode/ProxyServer/ProxyBypass.
+; Resolve the proxy for the current network scope.
+; Scope 'check'    -> the update-check proxy (settings window): a small API
+;                     request where only connectivity matters.
+; Scope 'download' -> the download proxy (download window): the download
+;                     needs both connectivity and speed.
 ; Returns [proxyUrl, bypass]. An empty proxyUrl means a direct connection.
-Func _NetProxyConfig()
+Func _NetProxyConfig($scope = '')
 	Local $r[2]
-	Local $mode = StringLower(StringStripWS($g_proxyMode, 3))
-	Local $reg = 'HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
-	Local $raw = ''
 
 	$r[0] = ''
 	$r[1] = ''
 
-	If $mode = 'manual' Then
-		$r[0] = _NetNormalizeProxy($g_proxyServer)
-		$r[1] = _NetBypassList($g_proxyBypass)
+	If $scope = '' Then $scope = $g_netScope
+
+	If $scope = 'check' Then
+		If $g_checkProxyEnabled = 'yes' Then
+			$r[0] = _NetNormalizeProxy($g_checkProxyServer)
+		EndIf
 		Return $r
 	EndIf
 
-	If $mode <> 'system' Then Return $r
-
-	If Int(RegRead($reg, 'ProxyEnable')) <> 1 Then
-		Local $pac = RegRead($reg, 'AutoConfigURL')
-		If $pac <> '' Then LogW('PAC/auto-config proxy is not supported, connecting directly: ' & $pac)
-		Return $r
+	; 'download' scope
+	If $g_dlProxyEnabled = 'yes' Then
+		$r[0] = _NetNormalizeProxy($g_dlProxyServer)
 	EndIf
-
-	$raw = RegRead($reg, 'ProxyServer')
-	If $raw = '' Then Return $r
-
-	$r[0] = _NetNormalizeProxy(_NetPickSystemProxy($raw))
-	$r[1] = _NetBypassList(RegRead($reg, 'ProxyOverride'))
 	Return $r
 EndFunc
 
@@ -332,6 +330,7 @@ Func _NetTransfer($url, $headers, $file, $callback = '', $fallbackTotal = 0)
 	Local $multi = 0
 	Local $hMulti = 0
 	Local $canceled = False
+	Local $paused = False
 
 	$g_netStatus = 0
 	$g_netLastError = ''
@@ -393,11 +392,9 @@ Func _NetTransfer($url, $headers, $file, $callback = '', $fallbackTotal = 0)
 	If $proxy[0] <> '' Then
 		_NetCurlSetOpt($hCurl, $CURLOPT_PROXY, 'str', $proxy[0])
 		If $proxy[1] <> '' Then _NetCurlSetOpt($hCurl, $CURLOPT_NOPROXY, 'str', $proxy[1])
-		$proxyText = $proxy[0] & ' (' & $g_proxyMode & ')'
-	ElseIf $g_proxyMode = 'system' Then
-		$proxyText = 'none (no Windows proxy configured)'
+		$proxyText = $proxy[0] & ' (scope=' & $g_netScope & ')'
 	Else
-		$proxyText = 'none (direct connection)'
+		$proxyText = 'none (direct connection, scope=' & $g_netScope & ')'
 	EndIf
 	LogW('Using proxy: ' & $proxyText)
 
@@ -443,6 +440,10 @@ Func _NetTransfer($url, $headers, $file, $callback = '', $fallbackTotal = 0)
 			$canceled = True
 			ExitLoop
 		EndIf
+		If $g_netPause Then
+			$paused = True
+			ExitLoop
+		EndIf
 		If $g_curlProgressFunc <> '' Then
 			If Call($g_curlProgressFunc, $g_curlReceived, $g_curlTotal) = False Then
 				$canceled = True
@@ -475,6 +476,7 @@ Func _NetTransfer($url, $headers, $file, $callback = '', $fallbackTotal = 0)
 
 	$g_netStatus = $status
 
+	If $paused Then Return SetError(11, $status, False)
 	If $canceled Or $rc = $CURLE_ABORTED_BY_CALLBACK Then Return SetError(9, $status, False)
 	If $rc <> 0 Then
 		$g_netLastError = DllStructGetData($tErr, 1)
@@ -971,6 +973,7 @@ Func NetDownloadSegmented($url, $file, $totalSize, $segments, $callback, $resume
 	Local $rangeStr = ''
 	Local $proxy = 0
 	Local $canceled = False
+	Local $paused = False
 	Local $anyError = False
 	Local $totalReceived = 0
 	Local $writeCb = 0
@@ -1192,6 +1195,11 @@ Func NetDownloadSegmented($url, $file, $totalSize, $segments, $callback, $resume
 			$tProgressSave = TimerInit()
 		EndIf
 
+		If $g_netPause Then
+			$paused = True
+			ExitLoop
+		EndIf
+
 		If $g_segCallback <> '' Then
 			If Call($g_segCallback, $totalReceived, $g_segTotal) = False Then
 				$canceled = True
@@ -1253,6 +1261,17 @@ Func NetDownloadSegmented($url, $file, $totalSize, $segments, $callback, $resume
 
 	Local $elapsed = Round(TimerDiff($tStart) / 1000, 2)
 
+	If $paused Then
+		LogW('Segmented download paused after ' & $elapsed & 's')
+		; Keep the progress in memory and on disk so the download can be
+		; continued (possibly through a different proxy combination).
+		Global $g_netSegProgress[$segments]
+		For $i = 0 To $segments - 1
+			$g_netSegProgress[$i] = $g_segReceived[$i]
+		Next
+		_NetSegProgressSave($file, $url, $totalSize, $segments)
+		Return SetError(11, 0, False)
+	EndIf
 	If $canceled Then
 		LogW('Segmented download canceled after ' & $elapsed & 's')
 		; Keep the progress in memory and on disk so a later run can resume.

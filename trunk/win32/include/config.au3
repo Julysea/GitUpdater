@@ -12,19 +12,45 @@ Func LoadSettings()
 	If $g_downloadSegments < 1 Then $g_downloadSegments = 1
 	$g_segmentThreshold = Int(IniRead($g_iniFile, 'Internet', 'SegmentThreshold', $g_segmentThreshold))
 	If $g_segmentThreshold < 0 Then $g_segmentThreshold = 0
-	$g_proxyMode = StringLower(StringStripWS(IniRead($g_iniFile, 'Internet', 'ProxyMode', $g_proxyMode), 3))
-	If $g_proxyMode <> 'manual' And $g_proxyMode <> 'none' Then $g_proxyMode = 'system'
-	$g_proxyServer = StringStripWS(IniRead($g_iniFile, 'Internet', 'ProxyServer', $g_proxyServer), 3)
-	$g_proxyBypass = StringStripWS(IniRead($g_iniFile, 'Internet', 'ProxyBypass', $g_proxyBypass), 3)
+
+	; Update-check proxy (settings window).
+	$g_checkProxyEnabled = StringLower(StringStripWS(IniRead($g_iniFile, 'Internet', 'CheckProxyEnabled', $g_checkProxyEnabled), 3))
+	If $g_checkProxyEnabled <> 'yes' And $g_checkProxyEnabled <> 'no' Then $g_checkProxyEnabled = 'no'
+	$g_checkProxyServer = StringStripWS(IniRead($g_iniFile, 'Internet', 'CheckProxyServer', $g_checkProxyServer), 3)
+
+	; Download proxy (download window).
+	$g_dlProxyEnabled = StringLower(StringStripWS(IniRead($g_iniFile, 'Internet', 'DownloadProxyEnabled', $g_dlProxyEnabled), 3))
+	If $g_dlProxyEnabled <> 'yes' And $g_dlProxyEnabled <> 'no' Then $g_dlProxyEnabled = 'no'
+	$g_dlProxyServer = StringStripWS(IniRead($g_iniFile, 'Internet', 'DownloadProxyServer', $g_dlProxyServer), 3)
 
 	; Accelerated download links (built-in GitHub download accelerators).
-	$g_accelEnabled = StringLower(StringStripWS(IniRead($g_iniFile, 'Internet', 'AccelEnabled', $g_accelEnabled), 3))
-	If $g_accelEnabled <> 'yes' And $g_accelEnabled <> 'no' Then $g_accelEnabled = 'no'
-	$g_accelSelected = StringStripWS(IniRead($g_iniFile, 'Internet', 'AccelSelected', $g_accelSelected), 3)
-	If Not _AccelIsKnown($g_accelSelected) Then $g_accelSelected = $g_accelDefaults[0]
-	$g_accelCustomEnabled = StringLower(StringStripWS(IniRead($g_iniFile, 'Internet', 'AccelCustomEnabled', $g_accelCustomEnabled), 3))
-	If $g_accelCustomEnabled <> 'yes' And $g_accelCustomEnabled <> 'no' Then $g_accelCustomEnabled = 'no'
-	$g_accelCustom = StringStripWS(IniRead($g_iniFile, 'Internet', 'AccelCustom', $g_accelCustom), 3)
+	$g_dlAccelEnabled = StringLower(StringStripWS(IniRead($g_iniFile, 'Internet', 'DownloadAccelEnabled', $g_dlAccelEnabled), 3))
+	If $g_dlAccelEnabled <> 'yes' And $g_dlAccelEnabled <> 'no' Then $g_dlAccelEnabled = 'no'
+	$g_dlAccelSelected = StringStripWS(IniRead($g_iniFile, 'Internet', 'DownloadAccelSelected', $g_dlAccelSelected), 3)
+	If Not _AccelIsKnown($g_dlAccelSelected) Then $g_dlAccelSelected = $g_accelDefaults[0]
+	$g_dlAccelCustomEnabled = StringLower(StringStripWS(IniRead($g_iniFile, 'Internet', 'DownloadAccelCustomEnabled', $g_dlAccelCustomEnabled), 3))
+	If $g_dlAccelCustomEnabled <> 'yes' And $g_dlAccelCustomEnabled <> 'no' Then $g_dlAccelCustomEnabled = 'no'
+	$g_dlAccelCustom = StringStripWS(IniRead($g_iniFile, 'Internet', 'DownloadAccelCustom', $g_dlAccelCustom), 3)
+
+	; Migration from the old single-proxy configuration: ProxyMode=manual
+	; becomes the check proxy; the accelerator keys become the download
+	; accelerator keys. Only applied when the new keys are absent.
+	Local $oldMode = StringLower(StringStripWS(IniRead($g_iniFile, 'Internet', 'ProxyMode', ''), 3))
+	Local $oldServer = StringStripWS(IniRead($g_iniFile, 'Internet', 'ProxyServer', ''), 3)
+	If IniRead($g_iniFile, 'Internet', 'CheckProxyEnabled', '') = '' And $oldMode = 'manual' And $oldServer <> '' Then
+		$g_checkProxyEnabled = 'yes'
+		$g_checkProxyServer = $oldServer
+	EndIf
+	If IniRead($g_iniFile, 'Internet', 'DownloadAccelEnabled', '') = '' Then
+		Local $oldAccel = StringLower(StringStripWS(IniRead($g_iniFile, 'Internet', 'AccelEnabled', ''), 3))
+		If $oldAccel = 'yes' Or $oldAccel = 'no' Then $g_dlAccelEnabled = $oldAccel
+		Local $oldAccelSel = StringStripWS(IniRead($g_iniFile, 'Internet', 'AccelSelected', ''), 3)
+		If $oldAccelSel <> '' Then $g_dlAccelSelected = $oldAccelSel
+		Local $oldAccelCustomEn = StringLower(StringStripWS(IniRead($g_iniFile, 'Internet', 'AccelCustomEnabled', ''), 3))
+		If $oldAccelCustomEn = 'yes' Or $oldAccelCustomEn = 'no' Then $g_dlAccelCustomEnabled = $oldAccelCustomEn
+		Local $oldAccelCustom = StringStripWS(IniRead($g_iniFile, 'Internet', 'AccelCustom', ''), 3)
+		If $oldAccelCustom <> '' Then $g_dlAccelCustom = $oldAccelCustom
+	EndIf
 
 	$g_stripRoot = IniRead($g_iniFile, 'Extract', 'StripRootFolder', $g_stripRoot)
 	$g_deleteDownloaded = IniRead($g_iniFile, 'Extract', 'DeleteDownloadedFiles', $g_deleteDownloaded)
@@ -60,13 +86,14 @@ Func SaveSettings()
 	IniWrite($g_iniFile, 'Internet', 'DownloadRetries', $g_downloadRetries)
 	IniWrite($g_iniFile, 'Internet', 'DownloadSegments', $g_downloadSegments)
 	IniWrite($g_iniFile, 'Internet', 'SegmentThreshold', $g_segmentThreshold)
-	IniWrite($g_iniFile, 'Internet', 'ProxyMode', $g_proxyMode)
-	IniWrite($g_iniFile, 'Internet', 'ProxyServer', $g_proxyServer)
-	IniWrite($g_iniFile, 'Internet', 'ProxyBypass', $g_proxyBypass)
-	IniWrite($g_iniFile, 'Internet', 'AccelEnabled', $g_accelEnabled)
-	IniWrite($g_iniFile, 'Internet', 'AccelSelected', $g_accelSelected)
-	IniWrite($g_iniFile, 'Internet', 'AccelCustomEnabled', $g_accelCustomEnabled)
-	IniWrite($g_iniFile, 'Internet', 'AccelCustom', $g_accelCustom)
+	IniWrite($g_iniFile, 'Internet', 'CheckProxyEnabled', $g_checkProxyEnabled)
+	IniWrite($g_iniFile, 'Internet', 'CheckProxyServer', $g_checkProxyServer)
+	IniWrite($g_iniFile, 'Internet', 'DownloadProxyEnabled', $g_dlProxyEnabled)
+	IniWrite($g_iniFile, 'Internet', 'DownloadProxyServer', $g_dlProxyServer)
+	IniWrite($g_iniFile, 'Internet', 'DownloadAccelEnabled', $g_dlAccelEnabled)
+	IniWrite($g_iniFile, 'Internet', 'DownloadAccelSelected', $g_dlAccelSelected)
+	IniWrite($g_iniFile, 'Internet', 'DownloadAccelCustomEnabled', $g_dlAccelCustomEnabled)
+	IniWrite($g_iniFile, 'Internet', 'DownloadAccelCustom', $g_dlAccelCustom)
 
 	IniWrite($g_iniFile, 'Extract', 'StripRootFolder', $g_stripRoot)
 	IniWrite($g_iniFile, 'Extract', 'DeleteDownloadedFiles', $g_deleteDownloaded)
@@ -77,5 +104,18 @@ Func SaveSettings()
 
 	IniWrite($g_iniFile, 'Meta', 'ConfigVersion', '1')
 	LogW('Settings written to: ' & $g_iniFile)
+EndFunc
+
+; Persist only the download-window network configuration (download proxy +
+; accelerators). Called when the user clicks Start/Pause in the download
+; window, so the chosen combination survives a restart.
+Func SaveDownloadSettings()
+	IniWrite($g_iniFile, 'Internet', 'DownloadProxyEnabled', $g_dlProxyEnabled)
+	IniWrite($g_iniFile, 'Internet', 'DownloadProxyServer', $g_dlProxyServer)
+	IniWrite($g_iniFile, 'Internet', 'DownloadAccelEnabled', $g_dlAccelEnabled)
+	IniWrite($g_iniFile, 'Internet', 'DownloadAccelSelected', $g_dlAccelSelected)
+	IniWrite($g_iniFile, 'Internet', 'DownloadAccelCustomEnabled', $g_dlAccelCustomEnabled)
+	IniWrite($g_iniFile, 'Internet', 'DownloadAccelCustom', $g_dlAccelCustom)
+	LogW('Download settings written to: ' & $g_iniFile)
 EndFunc
 

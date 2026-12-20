@@ -50,37 +50,39 @@ DownloadRetries=2
 ; single connection. The server must support Range requests (HEAD probe).
 DownloadSegments=4
 SegmentThreshold=10485760
-; Proxy: system follows the Windows/IE proxy settings (Clash, v2rayN, ...),
-; manual uses ProxyServer, none connects directly. In the settings window the
-; "Use a custom proxy" checkbox maps to manual / system.
-; ProxyServer is detected from its scheme: http://127.0.0.1:7890,
+; Update-check proxy (settings window). The check is a small API request:
+; only connectivity matters, speed does not. Unchecked = direct connection.
+; CheckProxyServer is detected from its scheme: http://127.0.0.1:7890,
 ; https://..., socks5://127.0.0.1:1080 or socks5h://127.0.0.1:1080
 ; (socks5h lets the proxy resolve DNS). A bare host:port means HTTP.
-ProxyMode=system
-ProxyServer=
-; Hosts that skip the proxy, separated by ';' or ',', e.g.
-; ProxyBypass=localhost;127.0.0.1;*.local
-ProxyBypass=
-; Accelerated download links: rewrite GitHub download URLs with accelerators,
-; falling back to the direct URL when the accelerator fails. Independent of
-; the proxy above (both can be active at the same time); only GitHub
-; downloads are accelerated.
-; yes: use the built-in accelerator selected by AccelSelected below;
+CheckProxyEnabled=no
+CheckProxyServer=
+; Download proxy (download window). The download needs both connectivity
+; and speed; the proxy combination is chosen in the download window and
+; persisted here. These keys are written by the download window, not by
+; the settings window.
+DownloadProxyEnabled=no
+DownloadProxyServer=
+; Accelerated download links (download window): rewrite GitHub download
+; URLs with accelerators, falling back to the direct URL when the
+; accelerator fails. Independent of the download proxy above (both can be
+; active at the same time); only GitHub downloads are accelerated.
+; yes: use the built-in accelerator selected by DownloadAccelSelected;
 ; no: do not (default).
-AccelEnabled=no
-; One of the 4 built-in accelerators (gh-proxy.com), selected in the settings
-; drop-down. Must be one of:
+DownloadAccelEnabled=no
+; One of the 4 built-in accelerators (gh-proxy.com), selected in the
+; download-window drop-down. Must be one of:
 ;   https://gh-proxy.org/  https://v4.gh-proxy.org/
 ;   https://v6.gh-proxy.org/  https://cdn.gh-proxy.org/
 ; Any other value falls back to https://gh-proxy.org/.
-AccelSelected=https://gh-proxy.org/
+DownloadAccelSelected=https://gh-proxy.org/
 ; Custom accelerator address (same format as the built-in ones,
 ; e.g. https://gh.example.com/).
-AccelCustom=
+DownloadAccelCustom=
 ; yes: use the custom accelerator above. This option is independent of
-; AccelEnabled: built-in only -> the 4 built-in ones; custom only -> just the
-; custom one; both -> the custom one is tried first.
-AccelCustomEnabled=no
+; DownloadAccelEnabled: built-in only -> the 4 built-in ones; custom only
+; -> just the custom one; both -> the custom one is tried first.
+DownloadAccelCustomEnabled=no
 
 [Extract]
 StripRootFolder=yes

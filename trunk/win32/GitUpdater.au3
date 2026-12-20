@@ -94,18 +94,31 @@ Global $g_userAgent = 'GitUpdater/1.0'
 Global $g_downloadRetries = 2
 Global $g_downloadSegments = 4
 Global $g_segmentThreshold = 10485760
-Global $g_proxyMode = 'system'
-Global $g_proxyServer = ''
-Global $g_proxyBypass = ''
+
+; Update-check proxy (settings window). The check is a small API request:
+; only connectivity matters, speed does not. Unchecked = direct connection.
+Global $g_checkProxyEnabled = 'no'
+Global $g_checkProxyServer = ''
+
+; Download proxy (download window). The download needs both connectivity
+; and speed; the proxy combination is chosen in the download window and
+; persisted to the ini.
+Global $g_dlProxyEnabled = 'no'
+Global $g_dlProxyServer = ''
 
 ; Accelerated download links (built-in GitHub download accelerators).
-; The four built-in accelerators are fixed (see accel.au3); the settings
+; The four built-in accelerators are fixed (see accel.au3); the download
 ; window picks one of them with a drop-down, and the custom one is
 ; configurable. Default: acceleration off.
-Global $g_accelEnabled = 'no'
-Global $g_accelSelected = 'https://gh-proxy.org/'
-Global $g_accelCustomEnabled = 'no'
-Global $g_accelCustom = ''
+Global $g_dlAccelEnabled = 'no'
+Global $g_dlAccelSelected = 'https://gh-proxy.org/'
+Global $g_dlAccelCustomEnabled = 'no'
+Global $g_dlAccelCustom = ''
+
+; Which network scope the current request belongs to: 'check' (update
+; check, uses the check proxy) or 'download' (asset download, uses the
+; download proxy + accelerators). Set by RunUpdateCheck / DownloadAsset.
+Global $g_netScope = 'check'
 
 ; Runtime state
 Global $g_lang = 'en'
@@ -131,6 +144,28 @@ Global $g_downloadSpeedTimer = 0        ; TimerInit() of the last speed sample
 Global $g_downloadSpeedBytes = 0        ; Bytes received at the last speed sample
 Global $g_downloadSpeed = 0             ; Smoothed speed in bytes/s, 0 = unknown
 Global $g_downloadLastSpeedText = ''    ; Last speed text shown in the status window
+
+; Download window state (the window carries the download proxy/accelerator
+; configuration and the Start/Pause control).
+Global $g_dlForm = 0
+Global $g_dlState = 'idle'              ; 'idle' | 'running' | 'paused' | 'done'
+Global $g_dlPauseRequested = False      ; set by Pause / window close
+Global $g_dlCloseRequested = False      ; set when the window is closed during a transfer
+Global $g_dlStartButton = 0
+Global $g_dlRedefineButton = 0
+Global $g_dlChkProxy = 0
+Global $g_dlEdtProxy = 0
+Global $g_dlChkAccel = 0
+Global $g_dlCboAccel = 0
+Global $g_dlChkAccelCustom = 0
+Global $g_dlEdtAccelCustom = 0
+Global $g_dlCompleteValue = 0
+Global $g_dlDescription = 0
+Global $g_dlHintLabel = 0
+Global $g_dlOpenFolderButton = 0
+Global $g_dlUpdateButton = 0
+Global $g_dlCloseButton = 0
+Global $g_dlRedefineFromDownload = False ; set when the user redefines the config from the download window
 
 ; Result of the last check. RunUpdateCheck fills these while the check window
 ; is visible; ShowCheck displays them and Main continues with the values.
@@ -174,6 +209,16 @@ Global $g_tExtractModeLabel = 'Archive handling method'
 Global $g_tExtractModeArchive = 'Archive handling'
 Global $g_tExtractModeExe = 'Exe archive handling'
 Global $g_tColon = ': '
+Global $g_tStartButton = '&Start'
+Global $g_tPauseButton = '&Pause'
+Global $g_tPausedLabel = 'Paused'
+Global $g_tPausingLabel = 'Pausing, please wait...'
+Global $g_tDownloadProxyLabel = 'Download proxy'
+Global $g_tDownloadAccelLabel = 'Download accelerator'
+Global $g_tDownloadAccelCustomLabel = 'Custom download accelerator'
+Global $g_tCheckProxyLabel = 'Update-check proxy'
+Global $g_tWaitStartHint = 'Click "Start" to begin the download.'
+Global $g_tPausedHint = 'Paused. Change the proxy combination, then click "Start" to continue.'
 
 Main()
 Exit
@@ -265,6 +310,13 @@ Func Main()
 		$assetName = StringRegExpReplace($resumeFile, '^.*[\\/]', '')
 
 		If Not DownloadAsset($assetUrl, $assetSize, $versionLabel, $releaseBody, $releaseId, $publishedAt, $releaseUrl) Then
+			If $g_dlRedefineFromDownload Then
+				; The user redefined the configuration from the download
+				; window: restart with the new values.
+				$g_dlRedefineFromDownload = False
+				Main()
+				okExit()
+			EndIf
 			okExit()
 		EndIf
 	Else
@@ -368,6 +420,13 @@ Func Main()
 
 	$g_netSegMetaVersion = $effectiveVersion
 	If Not DownloadAsset($assetUrl, $assetSize, $versionLabel, $releaseBody, $releaseId, $publishedAt, $releaseUrl) Then
+		If $g_dlRedefineFromDownload Then
+			; The user redefined the configuration from the download
+			; window: restart with the new values.
+			$g_dlRedefineFromDownload = False
+			Main()
+			okExit()
+		EndIf
 		okExit()
 	EndIf
 
@@ -394,7 +453,7 @@ Func Main()
 
 	If $willProcess Then
 		If $g_statusDescription <> 0 Then GUICtrlSetData($g_statusDescription, $g_tStatusExtractLabel & $g_tColon)
-		If $g_statusCompleteValue <> 0 Then GUICtrlSetData($g_statusCompleteValue, '0 %')
+		If $g_statusCompleteValue <> 0 Then GUICtrlSetData($g_statusCompleteValue, '')
 		If $g_statusHintLabel <> 0 Then GUICtrlSetState($g_statusHintLabel, $GUI_HIDE)
 		If $g_statusUpdateButton <> 0 Then GUICtrlSetState($g_statusUpdateButton, $GUI_HIDE)
 	EndIf

@@ -34,6 +34,16 @@ Func SetLanguage()
 	$g_tExtractModeArchive = T('Archive handling', '压缩包处理')
 	$g_tExtractModeExe = T('Exe archive handling', 'exe 压缩包文件处理')
 	$g_tColon = T(': ', '：')
+	$g_tStartButton = T('&Start', '开始(&S)')
+	$g_tPauseButton = T('&Pause', '暂停(&P)')
+	$g_tPausedLabel = T('Paused', '已暂停')
+	$g_tPausingLabel = T('Pausing, please wait...', '正在暂停，请稍候...')
+	$g_tDownloadProxyLabel = T('Download proxy', '下载网络代理')
+	$g_tDownloadAccelLabel = T('Download accelerator', '下载加速代理')
+	$g_tDownloadAccelCustomLabel = T('Custom download accelerator', '自定义下载加速代理')
+	$g_tCheckProxyLabel = T('Update-check proxy', '更新检测网络代理')
+	$g_tWaitStartHint = T('Click "Start" to begin the download.', '点击"开始"开始下载。')
+	$g_tPausedHint = T('Paused. Change the proxy combination, then click "Start" to continue.', '已暂停。可修改代理组合，然后点击"开始"继续。')
 
 	; Link configuration (see the "Link configuration" block in ui.au3):
 	; the text shown by every clickable link in the UI.

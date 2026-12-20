@@ -6,7 +6,11 @@
 #include <EditConstants.au3>
 #include <WindowsConstants.au3>
 
-; Progress callback used by NetDownload. Returns False to cancel.
+; Progress callback used by NetDownload / NetDownloadSegmented. Returns False
+; to cancel. While the download runs it also pumps the window's message loop:
+; the Pause button sets $g_dlPauseRequested (the transfer loop notices it and
+; exits with error 11), and closing the window pauses the download and exits
+; (the "Pausing, please wait..." flow).
 Func DownloadProgress($received, $total)
 	Local $completed = -1
 	Local $msg = 0
@@ -43,32 +47,55 @@ Func DownloadProgress($received, $total)
 
 	If $completed <> $g_downloadLastPercent Or $speedText <> $g_downloadLastSpeedText Then
 		If $completed >= 0 Then
-			GUICtrlSetData($g_statusCompleteValue, $completed & ' %' & $speedText)
+			GUICtrlSetData($g_dlCompleteValue, $completed & ' %' & $speedText)
 		Else
-			GUICtrlSetData($g_statusCompleteValue, Round($received / 1048576, 1) & ' MB' & $speedText)
+			GUICtrlSetData($g_dlCompleteValue, Round($received / 1048576, 1) & ' MB' & $speedText)
 		EndIf
 		$g_downloadLastPercent = $completed
 		$g_downloadLastSpeedText = $speedText
 	EndIf
 
+	; Pump the window's messages while the transfer runs so the Pause button
+	; and the window close work during the download. The transfer loop checks
+	; $g_netPause / $g_dlPauseRequested and exits when they are set.
 	$msg = GUIGetMsg()
 	_HandleLinkClick($msg)
-	If $msg = $GUI_EVENT_CLOSE Or $msg = $g_statusCloseButton Then
-		LogW('Download canceled')
-		$g_downloadCanceled = True
-		Return False
+	If $msg = $g_dlStartButton And $g_dlState = 'running' Then
+		; Pause clicked: the transfer loop notices $g_netPause and exits.
+		LogW('Download paused by user (Pause button)')
+		$g_dlPauseRequested = True
+		$g_netPause = True
+	EndIf
+	If $msg = $GUI_EVENT_CLOSE Then
+		; Window closed during the download: show "pausing", then stop and
+		; exit (the caller checks $g_dlCloseRequested after the transfer).
+		LogW('Download window closed during transfer; pausing and exiting')
+		GUICtrlSetData($g_dlHintLabel, $g_tPausingLabel)
+		GUICtrlSetState($g_dlHintLabel, $GUI_SHOW)
+		$g_dlPauseRequested = True
+		$g_dlCloseRequested = True
+		$g_netPause = True
 	EndIf
 	Return True
 EndFunc
 
-; Pump hook for the HEAD probe (see _AccelHeadRequest): the status window's
-; Cancel button (or X) sets $g_netAbort, which stops the probe loop inside
-; _NetHeadRequest. Without this hook, clicks during the probe would be
-; consumed by the pump and ignored.
+; Pump hook for the HEAD probe (see _AccelHeadRequest): closing the window
+; during the probe pauses the download and exits; the Pause button stops the
+; probe and returns the window to the paused state. Without this hook, clicks
+; during the probe would be consumed by the pump and ignored.
 Func _ProbePumpHook($msg)
-	If $msg = $GUI_EVENT_CLOSE Or $msg = $g_statusCloseButton Then
-		LogW('Download canceled')
-		$g_downloadCanceled = True
+	If $msg = $GUI_EVENT_CLOSE Then
+		LogW('Download window closed during the probe; pausing and exiting')
+		$g_dlPauseRequested = True
+		$g_dlCloseRequested = True
+		$g_netAbort = True
+	EndIf
+	If $msg = $g_dlStartButton And $g_dlState = 'running' Then
+		; Pause clicked during the probe: stop the probe and go back to the
+		; paused state (the caller checks $g_dlPauseRequested after the probe).
+		LogW('Download paused by user (Pause button) during the probe')
+		$g_dlPauseRequested = True
+		$g_netPause = True
 		$g_netAbort = True
 	EndIf
 EndFunc
@@ -124,18 +151,23 @@ EndFunc
 
 Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody, $releaseId = '', $publishedAt = '', $releaseUrl = '')
 	Local $remoteSize = $assetSize
-	Local $downloadError = 0
 	Local $changelogText = PrepareNotes($releaseBody)
 	Local $versionLabel = 0
 	Local $fileLabel = 0
 	Local $changelogLabel = 0
 	Local $changelogEdit = 0
-	Local $attempt = 0
-	Local $maxAttempts = 1
-	Local $success = False
 	Local $msg = 0
 
 	If $remoteSize < 0 Then $remoteSize = 0
+
+	; Reset the global state (in case DownloadAsset is called again after a
+	; redefine or a previous run left it in a non-idle state).
+	$g_dlState = 'idle'
+	$g_dlPauseRequested = False
+	$g_dlCloseRequested = False
+
+	; The download uses the download-scope proxy and accelerators.
+	$g_netScope = 'download'
 
 	; Store the display metadata so the sidecar progress file can carry it and
 	; a later run can resume this download directly (without re-checking).
@@ -147,69 +179,448 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody, $releaseId = '', $
 	$g_netSegMetaPub = $publishedAt
 	$g_netSegMetaUrl = $releaseUrl
 
-	$g_statusForm = GUICreate($g_tStatusFormTitle & ' - ' & GetSoftwareName($g_softwareUrl), $g_winW, $g_winH)
-	$g_statusDescription = GUICtrlCreateLabel($g_tStatusDownloadLabel & $g_tColon, 8, 8, 110, 17)
+	; -- Download window layout (520x600) ------------------------------------
+	;  8   8  description + version
+	;  8  32  file label
+	;  8  56  repository link
+	;  8  84  download proxy checkbox + address input
+	;  8 112  download accelerator checkbox + drop-down + site link
+	;  8 140  custom accelerator checkbox + input
+	;  8 172  progress label
+	;  8 196  changelog label
+	;  8 218  changelog edit (height 272)
+	;  8 498  hint label
+	;  8 560  redefine button
+	;  294 560 open folder (hidden)   344 560 update (hidden)
+	;  432 560 start/pause button
+	; --------------------------------------------------------------------------
+	$g_dlForm = GUICreate($g_tStatusFormTitle & ' - ' & GetSoftwareName($g_softwareUrl), $g_winW, $g_winH)
+	$g_dlDescription = GUICtrlCreateLabel($g_tStatusDownloadLabel & $g_tColon, 8, 8, 110, 17)
 	$versionLabel = GUICtrlCreateLabel($tag, 120, 8, 384, 17)
 	GUICtrlSetTip($versionLabel, $g_downloadFile)
 	$fileLabel = GUICtrlCreateLabel(_FileLabelText($remoteSize), 8, 32, 496, 17)
 	GUICtrlSetTip($fileLabel, $g_downloadFile)
 	; The repository address is clickable and opens the repository page.
 	_CreateRepoLink($g_softwareUrl, 56)
-	$g_statusCompleteLabel = GUICtrlCreateLabel($g_tStatusCompleteLabel & $g_tColon, 8, 80, 110, 17)
-	$g_statusCompleteValue = GUICtrlCreateLabel($g_netSegDirectResume ? $g_tResumingLabel : '0 %', 120, 80, 384, 17)
-	$changelogLabel = GUICtrlCreateLabel($g_tStatusChangelogLabel & $g_tColon, 8, 104, 110, 17)
-	$changelogEdit = GUICtrlCreateEdit($changelogText, 8, 128, 496, 328, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_AUTOHSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_HSCROLL, $WS_VSCROLL))
+
+	; Download proxy row: checkbox + address input (same line).
+	$g_dlChkProxy = GUICtrlCreateCheckbox($g_tDownloadProxyLabel & $g_tColon, 8, 84, 160, 16)
+	$g_dlEdtProxy = GUICtrlCreateInput($g_dlProxyServer, 172, 82, 332, 20)
+	GUICtrlSetTip($g_dlChkProxy, T('Use a proxy for the download. The download needs both connectivity and speed.', '下载使用的网络代理。下载既要通，也要速度快。'))
+	GUICtrlSetTip($g_dlEdtProxy, T('Proxy address. HTTP: http://127.0.0.1:7890 - SOCKS5: socks5://127.0.0.1:1080', '代理地址。HTTP：http://127.0.0.1:7890；SOCKS5：socks5://127.0.0.1:1080'))
+
+	; Download accelerator row: checkbox + drop-down + site link (same line).
+	$g_dlChkAccel = GUICtrlCreateCheckbox($g_tDownloadAccelLabel, 8, 112, 160, 16)
+	Local $lblAccelSite = GUICtrlCreateLabel($ACCEL_SITE, 370, 112, 140, 17, $SS_NOTIFY)
+	GUICtrlSetColor($lblAccelSite, $g_linkColor)
+	GUICtrlSetFont($lblAccelSite, -1, 400, $g_linkUnderline)
+	GUICtrlSetCursor($lblAccelSite, $g_linkCursor)
+	GUICtrlSetTip($lblAccelSite, $ACCEL_SITE)
+	Local $nLink = UBound($g_linkRegistry)
+	ReDim $g_linkRegistry[$nLink + 1][2]
+	$g_linkRegistry[$nLink][0] = $lblAccelSite
+	$g_linkRegistry[$nLink][1] = $ACCEL_SITE
+	$g_dlCboAccel = GUICtrlCreateCombo('', 172, 110, 190, 200, BitOR($CBS_DROPDOWNLIST, $WS_VSCROLL))
+	GUICtrlSetData($g_dlCboAccel, _AccelJoinList($g_accelDefaults), $g_dlAccelSelected)
+	GUICtrlSetTip($g_dlChkAccel, T('Rewrite GitHub download links with a built-in accelerator (faster downloads).', '用内置加速代理改写 GitHub 下载链接（加快下载速度）。'))
+	GUICtrlSetTip($g_dlCboAccel, T('The built-in accelerator to use when "download accelerator" is ticked.', '勾选"下载加速代理"时使用的内置加速代理。'))
+
+	; Custom accelerator row: checkbox + input (same line).
+	$g_dlChkAccelCustom = GUICtrlCreateCheckbox($g_tDownloadAccelCustomLabel, 8, 140, 160, 16)
+	$g_dlEdtAccelCustom = GUICtrlCreateInput($g_dlAccelCustom, 172, 138, 332, 20)
+	GUICtrlSetTip($g_dlChkAccelCustom, T('Use your own accelerator address (tried first when the built-in option is also ticked).', '使用自己的加速代理地址（若同时勾选内置加速，则优先尝试）。'))
+	GUICtrlSetTip($g_dlEdtAccelCustom, T('Custom accelerator address, e.g. https://gh.example.com/', '自定义加速代理地址，例如 https://gh.example.com/'))
+
+	; Progress row.
+	$g_statusCompleteLabel = GUICtrlCreateLabel($g_tStatusCompleteLabel & $g_tColon, 8, 172, 110, 17)
+	$g_dlCompleteValue = GUICtrlCreateLabel('', 120, 172, 384, 17)
+
+	; Changelog.
+	$changelogLabel = GUICtrlCreateLabel($g_tStatusChangelogLabel & $g_tColon, 8, 196, 110, 17)
+	$changelogEdit = GUICtrlCreateEdit($changelogText, 8, 218, 496, 272, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_AUTOHSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_HSCROLL, $WS_VSCROLL))
 	_EnableEditLinks($changelogEdit)
-	$g_statusOpenFolderButton = GUICtrlCreateButton($g_tOpenFolderButton, 294, 545, 130, 25, $WS_GROUP)
-	$g_statusUpdateButton = GUICtrlCreateButton($g_tUpdateButton, 344, 545, 80, 25, $WS_GROUP)
-	$g_statusCloseButton = GUICtrlCreateButton($g_tCancelButton, 432, 545, 80, 25, $WS_GROUP)
-	$g_statusHintLabel = GUICtrlCreateLabel('', 8, 522, 496, 17)
-	GUICtrlSetTip($g_statusOpenFolderButton, T('Open the folder', '打开文件夹'))
+
+	; Hint + buttons.
+	$g_dlHintLabel = GUICtrlCreateLabel('', 8, 498, 496, 30)
+	GUICtrlSetColor($g_dlHintLabel, 0x0000AA)
+	$g_dlOpenFolderButton = GUICtrlCreateButton($g_tOpenFolderButton, 294, 560, 130, 25, $WS_GROUP)
+	$g_statusUpdateButton = GUICtrlCreateButton($g_tUpdateButton, 344, 560, 80, 25, $WS_GROUP)
+	$g_dlRedefineButton = GUICtrlCreateButton($g_tSettingsButton, 8, 560, 120, 25, $WS_GROUP)
+	$g_dlStartButton = GUICtrlCreateButton($g_tStartButton, 432, 560, 80, 25, $WS_GROUP)
+	$g_dlCloseButton = GUICtrlCreateButton($g_tCloseButton, 432, 560, 80, 25, $WS_GROUP)
+	GUICtrlSetTip($g_dlOpenFolderButton, T('Open the folder', '打开文件夹'))
 	GUICtrlSetTip($g_statusUpdateButton, T('Extract the downloaded archive into the install folder', '把下载的压缩包解压安装到程序目录'))
-	GUICtrlSetColor($g_statusHintLabel, 0x0000AA)
-	GUICtrlSetState($g_statusOpenFolderButton, $GUI_HIDE)
+	GUICtrlSetTip($g_dlRedefineButton, T('Redefine the configuration (repository URL / asset file)', '重新定义配置（仓库地址 / 资源文件）'))
+	GUICtrlSetTip($g_dlStartButton, T('Start the download. While running it becomes Pause.', '开始下载。下载中变为"暂停"。'))
+	GUICtrlSetState($g_dlOpenFolderButton, $GUI_HIDE)
 	GUICtrlSetState($g_statusUpdateButton, $GUI_HIDE)
-	GUICtrlSetState($g_statusHintLabel, $GUI_HIDE)
-	GUISetState(@SW_SHOW, $g_statusForm)
-	WinActivate($g_statusForm)
+	GUICtrlSetState($g_dlCloseButton, $GUI_HIDE)
+	GUICtrlSetState($g_dlHintLabel, $GUI_HIDE)
 
-	LogW('Downloading: ' & $assetUrl)
-	LogW('Destination: ' & $g_downloadFile)
+	; Restore the saved proxy combination into the controls.
+	If $g_dlProxyEnabled = 'yes' Then
+		GUICtrlSetState($g_dlChkProxy, $GUI_CHECKED)
+		GUICtrlSetState($g_dlEdtProxy, $GUI_ENABLE)
+	Else
+		GUICtrlSetState($g_dlEdtProxy, $GUI_DISABLE)
+	EndIf
+	If $g_dlAccelEnabled = 'yes' Then
+		GUICtrlSetState($g_dlChkAccel, $GUI_CHECKED)
+		GUICtrlSetState($g_dlCboAccel, $GUI_ENABLE)
+	Else
+		GUICtrlSetState($g_dlCboAccel, $GUI_DISABLE)
+	EndIf
+	If $g_dlAccelCustomEnabled = 'yes' Then
+		GUICtrlSetState($g_dlChkAccelCustom, $GUI_CHECKED)
+		GUICtrlSetState($g_dlEdtAccelCustom, $GUI_ENABLE)
+	Else
+		GUICtrlSetState($g_dlEdtAccelCustom, $GUI_DISABLE)
+	EndIf
 
-	; The completion label was already created with the resuming hint above
-	; when a direct resume was detected; reset the one-shot flag.
+	; -- State machine ---------------------------------------------------------
+	; 'idle'   : window open, download not started; settings editable
+	; 'running': download in progress; settings locked
+	; 'paused' : download paused (user or window close); settings editable
+	; The window stays open in all states; the caller (Main) takes over after
+	; DownloadAsset returns True (download complete).
+	Local $state = 'idle'
+	Local $useSegmented = False
+	Local $segResume = False
+	Local $downloadError = 0
+	Local $maxAttempts = 0
+	Local $success = False
+	Local $attempt = 0
+	Local $dlResult = ''
+
+	; Cross-process resume: Main() already scanned the install folder for an
+	; interrupted download (via _NetSegProgressFind) and loaded its per-segment
+	; progress into $g_netSegProgress. Show the paused state with the saved
+	; progress so the user can adjust the proxy combination and click Start.
+	; The progress is filled in before the window is shown, so the first frame
+	; already carries the saved percentage (no "0 %" flash).
+	If $g_netSegDirectResume Then
+		$state = 'paused'
+		; Calculate the actual percentage from the saved progress.
+		; Use the size from the progress file if $remoteSize is not known yet.
+		Local $downloadedBytes = 0
+		Local $totalSize = $remoteSize
+		If IsArray($g_netSegProgress) Then
+			For $i = 0 To UBound($g_netSegProgress) - 1
+				$downloadedBytes += $g_netSegProgress[$i]
+			Next
+		EndIf
+		; If $remoteSize is 0, try to get the size from the progress file.
+		If $totalSize <= 0 Then
+			Local $pf = _NetSegProgressFile($g_downloadFile)
+			If FileExists($pf) Then
+				$totalSize = Number(IniRead($pf, 'Progress', 'Size', '0'))
+			EndIf
+		EndIf
+		If $totalSize > 0 And $downloadedBytes > 0 Then
+			Local $percent = Round($downloadedBytes / $totalSize * 100)
+			If $percent > 100 Then $percent = 100
+			GUICtrlSetData($g_dlCompleteValue, $percent & ' %')
+		Else
+			GUICtrlSetData($g_dlCompleteValue, $g_tPausedLabel)
+		EndIf
+		GUICtrlSetData($g_dlHintLabel, $g_tPausedHint)
+		GUICtrlSetState($g_dlHintLabel, $GUI_SHOW)
+	Else
+		GUICtrlSetData($g_dlHintLabel, $g_tWaitStartHint)
+		GUICtrlSetState($g_dlHintLabel, $GUI_SHOW)
+	EndIf
+
+	; Reset the one-shot flag after using it to display the initial progress.
 	$g_netSegDirectResume = False
 
+	GUISetState(@SW_SHOW, $g_dlForm)
+	WinActivate($g_dlForm)
+
+	LogW('Download window opened: ' & $assetUrl)
+	LogW('Destination: ' & $g_downloadFile)
+
+	; -- Window message loop ----------------------------------------------------
+	While True
+		$msg = GUIGetMsg()
+		If $msg = 0 Then
+			Sleep(20)
+			ContinueLoop
+		EndIf
+		If _HandleLinkClick($msg) Then ContinueLoop
+
+		Switch $msg
+			Case $g_dlStartButton
+				If $state = 'idle' Or $state = 'paused' Then
+					; Validate: checked checkboxes must have non-empty inputs.
+					If GUICtrlRead($g_dlChkProxy) = $GUI_CHECKED And StringStripWS(GUICtrlRead($g_dlEdtProxy), 3) = '' Then
+						MsgBox($MB_ICONWARNING, 'GitUpdater', T('Please enter the download proxy address, e.g. http://127.0.0.1:7890 or socks5://127.0.0.1:1080.', '请填写下载代理地址，例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080。'))
+						ContinueLoop
+					EndIf
+					If GUICtrlRead($g_dlChkAccelCustom) = $GUI_CHECKED And StringStripWS(GUICtrlRead($g_dlEdtAccelCustom), 3) = '' Then
+						MsgBox($MB_ICONWARNING, 'GitUpdater', T('Please enter the custom accelerator address, e.g. https://gh.example.com/', '请填写自定义加速代理地址，例如 https://gh.example.com/'))
+						ContinueLoop
+					EndIf
+
+					; Read and persist the proxy combination from the UI.
+					_DlReadProxySettings()
+					SaveDownloadSettings()
+					; Lock the settings while running.
+					_DlLockSettings(True)
+					GUICtrlSetState($g_dlRedefineButton, $GUI_DISABLE)
+					$state = 'running'
+					$g_dlState = 'running'
+					$g_dlPauseRequested = False
+					$g_dlCloseRequested = False
+					GUICtrlSetData($g_dlStartButton, $g_tPauseButton)
+					GUICtrlSetData($g_dlHintLabel, '')
+					GUICtrlSetState($g_dlHintLabel, $GUI_HIDE)
+					GUICtrlSetData($g_dlDescription, $g_tStatusDownloadLabel & $g_tColon)
+					; Fresh start: clear the progress display (blank until the
+					; first progress callback); keep current progress when
+					; resuming from pause.
+					If $state <> 'paused' Then GUICtrlSetData($g_dlCompleteValue, '')
+
+					; Run the download (probe + retry loop with pause support).
+					; ByRef outputs: $useSegmented, $segResume, $downloadError,
+					; $maxAttempts, $attempt. Returns 'done' / 'paused' / 'failed'.
+					$dlResult = _DlRunDownload($assetUrl, $remoteSize, $useSegmented, $segResume, $downloadError, $maxAttempts, $attempt)
+
+					If $dlResult = 'paused' Then
+						If $g_dlCloseRequested Then
+							; The window was closed during the transfer: the
+							; progress is already saved; exit now.
+							_DlSaveProgressOnExit()
+							GUIDelete($g_dlForm)
+							$g_dlForm = 0
+							_ClearLinkRegistry()
+							okExit()
+						EndIf
+						; User clicked Pause: go back to the paused state,
+						; keep the partial file + progress.
+						$state = 'paused'
+						$g_dlState = 'paused'
+						_DlLockSettings(False)
+						GUICtrlSetState($g_dlRedefineButton, $GUI_ENABLE)
+						GUICtrlSetData($g_dlStartButton, $g_tStartButton)
+						GUICtrlSetData($g_dlHintLabel, $g_tPausedHint)
+						GUICtrlSetState($g_dlHintLabel, $GUI_SHOW)
+						; Keep the current percentage visible (don't replace with "已暂停")
+						ContinueLoop
+					EndIf
+
+					If $dlResult = 'failed' Then
+						; Download failed after all attempts.
+						GUIDelete($g_dlForm)
+						$g_dlForm = 0
+						_ClearLinkRegistry()
+						If $useSegmented Then
+							LogW('Keeping the partial file for a later resume: ' & $g_downloadFile)
+						Else
+							CleanUpDownload(True)
+						EndIf
+						FatalError(T('Could not download the release asset:', '无法下载 Release 资源：') & @CRLF & $assetUrl & @CRLF & @CRLF & T('Error code: ', '错误代码：') & $downloadError & @CRLF & T('Attempts: ', '尝试次数：') & $maxAttempts)
+						Return False
+					EndIf
+
+					; 'done': download complete. Hand the window over to the
+					; caller (Main), which shows the completion state and
+					; waits for the user (Update / Close). Map the new window
+					; controls onto the legacy globals so Main's existing
+					; post-download code works unchanged.
+					$state = 'done'
+					$g_statusForm = $g_dlForm
+					$g_statusDescription = $g_dlDescription
+					$g_statusCompleteValue = $g_dlCompleteValue
+					$g_statusCloseButton = $g_dlStartButton
+					$g_statusOpenFolderButton = $g_dlOpenFolderButton
+					$g_statusHintLabel = $g_dlHintLabel
+					GUICtrlSetData($g_dlDescription, $g_tStatusDownloadLabel & $g_tColon)
+					GUICtrlSetData($g_dlCompleteValue, '100 %')
+					GUICtrlSetState($g_dlOpenFolderButton, $GUI_SHOW)
+					GUICtrlSetData($g_dlStartButton, $g_tCloseButton)
+					GUICtrlSetState($g_dlRedefineButton, $GUI_DISABLE)
+					GUICtrlSetState($g_dlChkProxy, $GUI_DISABLE)
+					GUICtrlSetState($g_dlEdtProxy, $GUI_DISABLE)
+					GUICtrlSetState($g_dlChkAccel, $GUI_DISABLE)
+					GUICtrlSetState($g_dlCboAccel, $GUI_DISABLE)
+					GUICtrlSetState($g_dlChkAccelCustom, $GUI_DISABLE)
+					GUICtrlSetState($g_dlEdtAccelCustom, $GUI_DISABLE)
+					LogW('Download complete: ' & $g_downloadFile)
+					Return True
+				EndIf
+
+			Case $g_dlRedefineButton
+				If $state = 'idle' Or $state = 'paused' Then
+					; Open the settings window. If the user changes the
+					; repository URL or asset file and there is partial
+					; progress, warn: continue discards the download, cancel
+					; restores the old configuration.
+					Local $oldUrl = $g_softwareUrl
+					Local $oldAsset = $g_assetFile
+					; Hide the download window while the settings window is open.
+					GUISetState(@SW_HIDE, $g_dlForm)
+					Local $settingsResult = ShowSettings('redefine')
+					If $settingsResult <> 'ok' Then
+						; User cancelled: show the download window again.
+						GUISetState(@SW_SHOW, $g_dlForm)
+						WinActivate($g_dlForm)
+						ContinueLoop
+					EndIf
+					If ($g_softwareUrl <> $oldUrl Or $g_assetFile <> $oldAsset) And _DlHasPartialProgress() Then
+						Local $ans = MsgBox($MB_YESNO Or $MB_ICONWARNING, 'GitUpdater', T('Changing the download address or file name will discard the already downloaded part. Continue?', '修改下载地址或文件名将丢弃已下载的部分，是否继续？'))
+						If $ans = $IDNO Then
+							; The user chose not to continue: restore the
+							; old configuration (ShowSettings already saved
+							; the new one, so write the old values back).
+							$g_softwareUrl = $oldUrl
+							$g_assetFile = $oldAsset
+							SaveSettings()
+							; Show the download window again.
+							GUISetState(@SW_SHOW, $g_dlForm)
+							WinActivate($g_dlForm)
+							ContinueLoop
+						EndIf
+						; Discard the partial download.
+						_DlDiscardProgress()
+					EndIf
+					; Configuration changed: the caller (Main) must re-run
+					; the check. Signal this by returning a special value.
+					GUIDelete($g_dlForm)
+					$g_dlForm = 0
+					_ClearLinkRegistry()
+					$g_dlRedefineFromDownload = True
+					Return False
+				EndIf
+
+			Case $g_dlChkProxy
+				; Toggle the proxy input based on the checkbox.
+				If GUICtrlRead($g_dlChkProxy) = $GUI_CHECKED Then
+					GUICtrlSetState($g_dlEdtProxy, $GUI_ENABLE)
+				Else
+					GUICtrlSetState($g_dlEdtProxy, $GUI_DISABLE)
+				EndIf
+
+			Case $g_dlChkAccel
+				; Toggle the accelerator drop-down based on the checkbox.
+				If GUICtrlRead($g_dlChkAccel) = $GUI_CHECKED Then
+					GUICtrlSetState($g_dlCboAccel, $GUI_ENABLE)
+				Else
+					GUICtrlSetState($g_dlCboAccel, $GUI_DISABLE)
+				EndIf
+
+			Case $g_dlChkAccelCustom
+				; Toggle the custom accelerator input based on the checkbox.
+				If GUICtrlRead($g_dlChkAccelCustom) = $GUI_CHECKED Then
+					GUICtrlSetState($g_dlEdtAccelCustom, $GUI_ENABLE)
+				Else
+					GUICtrlSetState($g_dlEdtAccelCustom, $GUI_DISABLE)
+				EndIf
+
+			Case $GUI_EVENT_CLOSE
+				; Closing while idle/paused: save progress (if any) and exit.
+				; (Closing while running is handled by DownloadProgress, which
+				; sets $g_dlCloseRequested; the Start handler exits after the
+				; transfer stops.)
+				_DlSaveProgressOnExit()
+				GUIDelete($g_dlForm)
+				$g_dlForm = 0
+				_ClearLinkRegistry()
+				okExit()
+		EndSwitch
+	WEnd
+EndFunc
+
+; Read the download proxy/accelerator combination from the window controls
+; into the globals. Called when the user clicks Start.
+Func _DlReadProxySettings()
+	$g_dlProxyEnabled = CheckboxValue($g_dlChkProxy)
+	$g_dlProxyServer = StringStripWS(GUICtrlRead($g_dlEdtProxy), 3)
+	$g_dlAccelEnabled = CheckboxValue($g_dlChkAccel)
+	$g_dlAccelSelected = GUICtrlRead($g_dlCboAccel)
+	$g_dlAccelCustomEnabled = CheckboxValue($g_dlChkAccelCustom)
+	$g_dlAccelCustom = _AccelNormalize(GUICtrlRead($g_dlEdtAccelCustom))
+EndFunc
+
+; Enable or disable the proxy/accelerator controls (locked while downloading).
+; When unlocking, each input is enabled only if its checkbox is ticked.
+Func _DlLockSettings($lock)
+	Local $st = $lock ? $GUI_DISABLE : $GUI_ENABLE
+	GUICtrlSetState($g_dlChkProxy, $st)
+	GUICtrlSetState($g_dlEdtProxy, $lock ? $GUI_DISABLE : ($g_dlProxyEnabled = 'yes' ? $GUI_ENABLE : $GUI_DISABLE))
+	GUICtrlSetState($g_dlChkAccel, $st)
+	GUICtrlSetState($g_dlCboAccel, $lock ? $GUI_DISABLE : ($g_dlAccelEnabled = 'yes' ? $GUI_ENABLE : $GUI_DISABLE))
+	GUICtrlSetState($g_dlChkAccelCustom, $st)
+	GUICtrlSetState($g_dlEdtAccelCustom, $lock ? $GUI_DISABLE : ($g_dlAccelCustomEnabled = 'yes' ? $GUI_ENABLE : $GUI_DISABLE))
+EndFunc
+
+; True when a partial download exists (progress file or partial target file).
+Func _DlHasPartialProgress()
+	If _NetSegProgressFile($g_downloadFile) <> '' And FileExists(_NetSegProgressFile($g_downloadFile)) Then Return True
+	If FileExists($g_downloadFile) And FileGetSize($g_downloadFile) > 0 Then Return True
+	Return False
+EndFunc
+
+; Discard the partial download (target file + progress file).
+Func _DlDiscardProgress()
+	Local $pf = _NetSegProgressFile($g_downloadFile)
+	If FileExists($pf) Then FileDelete($pf)
+	If FileExists($g_downloadFile) Then
+		FileSetAttrib($g_downloadFile, '-R')
+		FileDelete($g_downloadFile)
+	EndIf
+	$g_netSegProgress = 0
+	LogW('Discarded partial download: ' & $g_downloadFile)
+EndFunc
+
+; Save the download progress on exit (called when the window is closed while
+; idle/paused, so a later run can resume). For segmented downloads the
+; progress file is already kept by the transfer loop; this only ensures the
+; state is consistent.
+Func _DlSaveProgressOnExit()
+	; The segmented transfer loop saves the progress file every 5 seconds and
+	; on pause/failure. Nothing extra to do here; the partial file and the
+	; progress file survive the exit.
+	LogW('Download window closed; partial download kept for a later resume')
+EndFunc
+
+; Run the download: Range probe + retry loop with pause support.
+; ByRef outputs: $useSegmented, $segResume, $downloadError, $maxAttempts,
+; $attemptCount. $remoteSize is updated when the HEAD probe learns the size.
+; Returns 'done' (complete), 'paused' (user paused or closed the window) or
+; 'failed' (all attempts exhausted).
+Func _DlRunDownload($assetUrl, ByRef $remoteSize, ByRef $useSegmented, ByRef $segResume, ByRef $downloadError, ByRef $maxAttempts, ByRef $attemptCount)
+	Local $rangeOk = False
+	Local $success = False
+	Local $attempt = 0
+	Local $msg = 0
+
+	$useSegmented = False
+	$segResume = False
+	$downloadError = 0
+	$maxAttempts = $g_downloadRetries + 1
+	$attemptCount = 0
+
+	; -- Range probe -----------------------------------------------------------
 	; Probe the server for Range support once before the retry loop. When the
 	; size is unknown (e.g. release-note links), the HEAD response also
 	; provides the Content-Length so segmented download can still be used.
 	; With acceleration enabled the probe goes through the first accelerator
 	; (falling back to the direct URL), so the Range check matches the URL
 	; that will actually be downloaded.
-	Local $useSegmented = False
 	If $g_downloadSegments > 1 Then
-		; Let the status window's Cancel button (or X) stop the probe: the
-		; hook sets $g_netAbort, which _NetHeadRequest's pump loop checks.
 		$g_netAbort = False
+		$g_netPause = False
 		$g_pumpGuiHook = '_ProbePumpHook'
-		Local $rangeOk = _AccelHeadRequest($assetUrl)
+		$rangeOk = _AccelHeadRequest($assetUrl)
 		$g_pumpGuiHook = ''
-		If $g_downloadCanceled Then
-			GUIDelete($g_statusForm)
-			$g_statusForm = 0
-			_ClearLinkRegistry()
-			; Keep a resumed partial file (and its progress file) for a later
-			; run; a fresh download has no file to clean up.
-			If Not ($g_netSegDirectResume And FileExists($g_downloadFile)) Then CleanUpDownload(True)
-			okExit()
-			Return False
-		EndIf
+		; The probe can be stopped by the Pause button or by closing the
+		; window (see _ProbePumpHook); both set $g_dlPauseRequested.
+		If $g_dlPauseRequested Or $g_netPause Then Return 'paused'
 		If Not @error And $rangeOk Then
 			If $remoteSize <= 0 And $g_netHeadSize > 0 Then
 				$remoteSize = $g_netHeadSize
 				LogW('File size from HEAD request: ' & $remoteSize & ' bytes')
-				; Show the size learned from the HEAD probe.
-				GUICtrlSetData($fileLabel, _FileLabelText($remoteSize))
+				GUICtrlSetData($g_dlDescription, $g_tStatusDownloadLabel & $g_tColon)
 			EndIf
 			If $remoteSize > $g_segmentThreshold Then
 				$useSegmented = True
@@ -220,46 +631,47 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody, $releaseId = '', $
 		EndIf
 	EndIf
 
-	$maxAttempts = $g_downloadRetries + 1
-	; Resume state: after a failed segmented attempt the partial file is kept
-	; and the next attempt continues each segment from where it stopped.
-	Local $segResume = False
-
-	; Cross-process resume: Main() already scanned the install folder for an
-	; interrupted download (via _NetSegProgressFind) and loaded its per-segment
-	; progress into $g_netSegProgress. If that data is present and matches this
-	; download, continue from it instead of starting over.
+	; -- Cross-process resume check ---------------------------------------------
+	; Main() already scanned the install folder for an interrupted download
+	; (via _NetSegProgressFind) and loaded its per-segment progress into
+	; $g_netSegProgress. If that data is present and matches this download,
+	; continue from it instead of starting over.
 	If $useSegmented And $remoteSize > 0 Then
 		If FileExists($g_downloadFile) And FileGetSize($g_downloadFile) = $remoteSize Then
 			If IsArray($g_netSegProgress) And UBound($g_netSegProgress) = $g_downloadSegments Then
 				$segResume = True
 				LogW('Resuming a download interrupted by a previous run')
-				; Show a resuming hint instead of a misleading "0 %" until the
-				; first progress callback reports the real percentage.
-				GUICtrlSetData($g_statusCompleteValue, $g_tResumingLabel)
 			EndIf
 		EndIf
 	EndIf
 
+	; Notify the user if there's a partial download but it cannot be resumed.
+	If Not $segResume And FileExists($g_downloadFile) And FileGetSize($g_downloadFile) > 0 Then
+		MsgBox($MB_ICONINFORMATION, 'GitUpdater', T('The previous download cannot be resumed. The download will start from the beginning.', '之前的下载无法断点续传，将从头开始下载。'))
+	EndIf
+
+	; -- Retry loop --------------------------------------------------------------
 	For $attempt = 1 To $maxAttempts
+		$attemptCount = $attempt
 		If $attempt > 1 Then
 			LogW('Retrying download (' & $attempt & '/' & $maxAttempts & ')')
-			GUICtrlSetData($g_statusDescription, $g_tStatusDownloadLabel & StringFormat(T(' (retry %d): ', '（重试 %d）：'), $attempt - 1))
-			If Not $segResume Then GUICtrlSetData($g_statusCompleteValue, '0 %')
-			; Interruptible wait: pump GUI messages so Cancel works during the
+			GUICtrlSetData($g_dlDescription, $g_tStatusDownloadLabel & StringFormat(T(' (retry %d): ', '（重试 %d）：'), $attempt - 1))
+			If Not $segResume Then GUICtrlSetData($g_dlCompleteValue, '')
+			; Interruptible wait: pump GUI messages so Pause works during the
 			; retry pause (a plain Sleep would ignore clicks for 2 seconds).
 			Local $waitEnd = TimerInit()
 			While TimerDiff($waitEnd) < 2000
 				$msg = GUIGetMsg()
 				_HandleLinkClick($msg)
-				If $msg = $GUI_EVENT_CLOSE Or $msg = $g_statusCloseButton Then
-					LogW('Download canceled')
-					$g_downloadCanceled = True
-					ExitLoop
+				If $msg = $g_dlStartButton And $g_dlState = 'running' Then
+					; Pause clicked during the retry wait.
+					$g_dlPauseRequested = True
+					$g_netPause = True
 				EndIf
+				If $g_dlPauseRequested Then ExitLoop
 				Sleep(100)
 			WEnd
-			If $g_downloadCanceled Then ExitLoop
+			If $g_dlPauseRequested Then Return 'paused'
 		EndIf
 
 		; Only delete the partial file when not resuming from it.
@@ -270,9 +682,12 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody, $releaseId = '', $
 			EndIf
 		EndIf
 
-		$g_downloadLastPercent = -1
-		$g_downloadCanceled = False
+		; Reset the speed tracker, but keep the last percent when resuming
+		; so the display doesn't briefly show 0% before updating.
 		ResetDownloadSpeed()
+		If Not $segResume Then $g_downloadLastPercent = -1
+		$g_downloadCanceled = False
+		$g_netPause = False
 		$downloadError = 0
 
 		If $useSegmented Then
@@ -282,19 +697,10 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody, $releaseId = '', $
 		EndIf
 		$downloadError = @error
 
-		If $g_downloadCanceled Then
-			GUIDelete($g_statusForm)
-			$g_statusForm = 0
-			_ClearLinkRegistry()
-			; A canceled segmented download keeps its partial file and the
-			; sidecar progress file so the next run can resume it.
-			If $useSegmented Then
-				LogW('Keeping the partial file for a later resume: ' & $g_downloadFile)
-			Else
-				CleanUpDownload(True)
-			EndIf
-			okExit()
-			Return False
+		; Paused by the user (Pause button or window close during transfer).
+		If $g_dlPauseRequested Or $downloadError = 11 Then
+			LogW('Download paused by user')
+			Return 'paused'
 		EndIf
 
 		If $success And FileExists($g_downloadFile) And FileGetSize($g_downloadFile) > 0 Then
@@ -307,7 +713,7 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody, $releaseId = '', $
 					$downloadError = -3
 				EndIf
 			EndIf
-			If $success Then ExitLoop
+			If $success Then Return 'done'
 		EndIf
 
 		$success = False
@@ -315,48 +721,11 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody, $releaseId = '', $
 		LogW('[ERROR] Download attempt ' & $attempt & ' failed, error=' & $downloadError)
 
 		; Decide whether the next attempt can resume from the partial file.
-		; The segmented downloader keeps per-segment progress in
-		; $g_netSegProgress; the file must still exist at the full size.
-		; (Same check as the accelerator-switch resume in accel.au3.)
 		$segResume = _AccelCanResume($g_downloadFile, $remoteSize, $g_downloadSegments)
 		If $segResume Then LogW('Next attempt will resume from the partial file')
 	Next
 
-	; Canceled during the retry pause (the wait loop above): leave the same
-	; way as a cancel detected inside the transfer.
-	If $g_downloadCanceled Then
-		GUIDelete($g_statusForm)
-		$g_statusForm = 0
-		_ClearLinkRegistry()
-		If $useSegmented Then
-			LogW('Keeping the partial file for a later resume: ' & $g_downloadFile)
-		Else
-			CleanUpDownload(True)
-		EndIf
-		okExit()
-		Return False
-	EndIf
-
-	If Not $success Then
-		GUIDelete($g_statusForm)
-		$g_statusForm = 0
-		_ClearLinkRegistry()
-		; A failed segmented download keeps its partial file and the sidecar
-		; progress file so the next run can resume it.
-		If $useSegmented Then
-			LogW('Keeping the partial file for a later resume: ' & $g_downloadFile)
-		Else
-			CleanUpDownload(True)
-		EndIf
-		FatalError(T('Could not download the release asset:', '无法下载 Release 资源：') & @CRLF & $assetUrl & @CRLF & @CRLF & T('Error code: ', '错误代码：') & $downloadError & @CRLF & T('Attempts: ', '尝试次数：') & $maxAttempts)
-		Return False
-	EndIf
-
-	GUICtrlSetData($g_statusDescription, $g_tStatusDownloadLabel & $g_tColon)
-	GUICtrlSetData($g_statusCompleteValue, '100 %')
-	GUICtrlSetState($g_statusOpenFolderButton, $GUI_SHOW)
-	LogW('Download complete: ' & $g_downloadFile)
-	Return True
+	Return 'failed'
 EndFunc
 
 ; Shown after the download finished while "auto update" is off: a prominent

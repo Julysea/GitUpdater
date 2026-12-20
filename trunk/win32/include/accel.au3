@@ -2,25 +2,25 @@
 ; ---------------------------------------------------------------------------
 ; Accelerated download links (built-in GitHub download accelerators)
 ;
-; When enabled in the settings window, GitHub release download URLs are
+; When enabled in the download window, GitHub release download URLs are
 ; prefixed with an accelerator address, e.g.
 ;   https://gh-proxy.org/https://github.com/owner/repo/releases/download/v1/file.zip
 ; The two options ("use built-in accelerators" and "custom accelerator") are
 ; independent: ticked built-in only -> the built-in accelerator selected in
-; the settings drop-down; ticked custom only -> just the custom one; both
-; ticked -> the custom one first, then the selected built-in one. The
+; the download-window drop-down; ticked custom only -> just the custom one;
+; both ticked -> the custom one first, then the selected built-in one. The
 ; accelerators are tried in order and the download falls back to the direct
 ; URL when every accelerator fails.
 ;
-; This is independent of the connection proxy (ProxyMode/ProxyServer): the
-; accelerator only rewrites the URL, and the configured proxy (system or
-; manual) is still used for the connection itself, so both can be active at
-; the same time.
+; This is independent of the download proxy (DownloadProxyEnabled /
+; DownloadProxyServer): the accelerator only rewrites the URL, and the
+; configured proxy is still used for the connection itself, so both can be
+; active at the same time.
 ;
-; The four built-in accelerators are fixed and read-only; the settings window
+; The four built-in accelerators are fixed and read-only; the download window
 ; picks one of them with a drop-down, and the custom accelerator can be added
 ; by the user. The accelerators come from https://gh-proxy.com/ (shown as a
-; clickable link in the settings window).
+; clickable link in the download window).
 ; ---------------------------------------------------------------------------
 
 ; Website of the accelerator service (shown as a clickable link).
@@ -68,21 +68,21 @@ EndFunc
 
 ; Build the list of accelerators to try, in order. The two options are
 ; independent and have no parent/child relation: only "use built-in" ticked
-; uses the built-in accelerator selected in the settings drop-down; only
-; "custom" ticked uses just the custom accelerator; both ticked uses the
-; custom one first, then the selected built-in one. An empty list (neither
-; ticked) means no acceleration.
+; uses the built-in accelerator selected in the download-window drop-down;
+; only "custom" ticked uses just the custom accelerator; both ticked uses
+; the custom one first, then the selected built-in one. An empty list
+; (neither ticked) means no acceleration.
 Func _AccelBuildList()
 	Local $list[0]
-	If $g_accelCustomEnabled = 'yes' Then
-		Local $custom = _AccelNormalize($g_accelCustom)
+	If $g_dlAccelCustomEnabled = 'yes' Then
+		Local $custom = _AccelNormalize($g_dlAccelCustom)
 		If $custom <> '' Then
 			ReDim $list[UBound($list) + 1]
 			$list[UBound($list) - 1] = $custom
 		EndIf
 	EndIf
-	If $g_accelEnabled = 'yes' Then
-		Local $sel = $g_accelSelected
+	If $g_dlAccelEnabled = 'yes' Then
+		Local $sel = $g_dlAccelSelected
 		If Not _AccelIsKnown($sel) Then $sel = $g_accelDefaults[0]
 		ReDim $list[UBound($list) + 1]
 		$list[UBound($list) - 1] = $sel
