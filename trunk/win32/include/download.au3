@@ -237,8 +237,8 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody, $releaseId = '', $
 
 	; Changelog.
 	$changelogLabel = GUICtrlCreateLabel($g_tStatusChangelogLabel & $g_tColon, 8, 196, 110, 17)
+	; The changelog stays plain text: addresses inside it are not clickable.
 	$changelogEdit = GUICtrlCreateEdit($changelogText, 8, 218, 496, 272, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_AUTOHSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_HSCROLL, $WS_VSCROLL))
-	_EnableEditLinks($changelogEdit)
 
 	; Hint + buttons.
 	$g_dlHintLabel = GUICtrlCreateLabel('', 8, 498, 496, 30)

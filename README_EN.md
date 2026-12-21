@@ -16,7 +16,7 @@ It reads the latest release from the release host, downloads the specified relea
 * Uses download links from the release notes when a release has no attached assets
 * Compares only the latest tag string: skips if the same, updates if different; no rc/beta semantic version comparison
 * The window is shown before anything is checked: the configuration check and the release lookup run while it is visible, and both the progress text (checking the configuration / install folder / latest release...) and the final result are displayed in it
-* Displayed addresses are clickable (the repository URL in the check window, and links in release notes and error details) and open in the default browser; prefixes such as "Repository:" are not part of the clickable area
+* Displayed addresses are clickable (the repository URL in the check window, and links in error details) and open in the default browser; prefixes such as "Repository:" are not part of the clickable area; links inside the release notes are plain text and not clickable
 * Shows "Already up to date" in the same check window when no update is needed, with a "Settings" button and a "Close" button
 * A failed check shows the reason in the same window, with a "Retry" button to check again and "Settings" to fix the configuration
 * The check stops after 10 seconds at most: a timeout is shown with its reason and a Retry button; while checking, "Close" or the window's X stops the check and exits immediately

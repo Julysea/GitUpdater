@@ -548,7 +548,7 @@ Func _OpenUrl($url)
 	ShellExecute($url)
 EndFunc
 
-; Read-only text boxes (release notes, error details) also show addresses.
+; Read-only text boxes (error details) also show addresses.
 ; A click on such an address opens it; clicks on ordinary text are ignored.
 Func _OpenUrlAtCursor($hEdit)
 	If $hEdit = 0 Then Return False
@@ -659,8 +659,8 @@ Func ShowCheck($checkFunc)
 	$g_checkCurrentLabel = GUICtrlCreateLabel('', 8, 60, 496, 17)
 	$g_checkVersionCtrl = GUICtrlCreateLabel('', 8, 84, 496, 17)
 	$g_checkNotesLabel = GUICtrlCreateLabel(T('Release notes:', '更新说明：'), 8, 112, 496, 17)
+	; The release notes stay plain text: addresses inside them are not clickable.
 	$g_checkNotesEdit = GUICtrlCreateEdit('', 8, 134, 496, 366, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_AUTOHSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_HSCROLL, $WS_VSCROLL))
-	_EnableEditLinks($g_checkNotesEdit)
 	$g_checkStatusLabel = GUICtrlCreateLabel('', 8, 506, 496, 30)
 	$g_checkProgress = GUICtrlCreateProgress(8, 542, 496, 10, $PBS_MARQUEE)
 	$g_checkSettingsButton = GUICtrlCreateButton($g_tSettingsButton, 202, 560, 120, 25, $WS_GROUP)
