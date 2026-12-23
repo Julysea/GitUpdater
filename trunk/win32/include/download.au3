@@ -138,7 +138,7 @@ EndFunc
 
 ; Status window's "File:" line: file name plus size when known.
 Func _FileLabelText($size)
-	Return T('File: ', '文件：') & StringRegExpReplace($g_downloadFile, '^.*[\\/]', '') & ($size > 0 ? '  (' & FormatFileSize($size) & ')' : '')
+	Return T('File', '文件') & $g_tColon & StringRegExpReplace($g_downloadFile, '^.*[\\/]', '') & ($size > 0 ? '  (' & FormatFileSize($size) & ')' : '')
 EndFunc
 
 ; Reset the speed sampling state (called before each download attempt).
@@ -179,79 +179,85 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody, $releaseId = '', $
 	$g_netSegMetaPub = $publishedAt
 	$g_netSegMetaUrl = $releaseUrl
 
-	; -- Download window layout (520x600) ------------------------------------
-	;  8   8  description + version
-	;  8  32  file label
-	;  8  56  repository link
-	;  8  84  download proxy checkbox + address input
-	;  8 112  download accelerator checkbox + drop-down + site link
-	;  8 140  custom accelerator checkbox + input
-	;  8 172  progress label
-	;  8 196  changelog label
-	;  8 218  changelog edit (height 272)
-	;  8 498  hint label
-	;  8 560  redefine button
-	;  294 560 open folder (hidden)   344 560 update (hidden)
-	;  432 560 start/pause button
+	; -- Download window layout (520x600, margin 12, content 496) ------------
+	;  12  12  description + version (label 110x20, value 128, 12, 380x20)
+	;  12  36  file label (496x20)
+	;  12  60  repository link row (20)
+	;  12  92  download proxy checkbox (170x22) + address input (186, 90, 322x26)
+	;  12 126  accelerator checkbox (170x22) + drop-down (186, 124, 190x24)
+	;           + site link (396, 128, 112x20)
+	;  12 160  custom accelerator checkbox (170x22) + input (186, 158, 322x26)
+	;  12 192  progress label (110x20) + progress value (128, 192, 380x20)
+	;  12 220  changelog label (496x20)
+	;  12 244  changelog edit (496x246)
+	;  12 498  hint label (496x40, status blue)
+	;  12 558  redefine button (120x30)
+	; 138 558  open folder button (120x30, hidden)
+	; 294 558  update button (120x30, hidden)
+	; 422 558  start/pause or close button (86x30, right edge)
 	; --------------------------------------------------------------------------
 	$g_dlForm = GUICreate($g_tStatusFormTitle & ' - ' & GetSoftwareName($g_softwareUrl), $g_winW, $g_winH)
-	$g_dlDescription = GUICtrlCreateLabel($g_tStatusDownloadLabel & $g_tColon, 8, 8, 110, 17)
-	$versionLabel = GUICtrlCreateLabel($tag, 120, 8, 384, 17)
+	_ApplyWindowFont($g_dlForm)
+	_ApplyWindowIcon($g_dlForm)
+	$g_dlDescription = GUICtrlCreateLabel($g_tStatusDownloadLabel & $g_tColon, $g_margin, 12, 110, 20)
+	$versionLabel = GUICtrlCreateLabel($tag, 128, 12, 380, 20)
 	GUICtrlSetTip($versionLabel, $g_downloadFile)
-	$fileLabel = GUICtrlCreateLabel(_FileLabelText($remoteSize), 8, 32, 496, 17)
+	$fileLabel = GUICtrlCreateLabel(_FileLabelText($remoteSize), $g_margin, 36, $g_contentW, 20)
 	GUICtrlSetTip($fileLabel, $g_downloadFile)
 	; The repository address is clickable and opens the repository page.
-	_CreateRepoLink($g_softwareUrl, 56)
+	_CreateRepoLink($g_softwareUrl, 60)
 
-	; Download proxy row: checkbox + address input (same line).
-	$g_dlChkProxy = GUICtrlCreateCheckbox($g_tDownloadProxyLabel & $g_tColon, 8, 84, 160, 16)
-	$g_dlEdtProxy = GUICtrlCreateInput($g_dlProxyServer, 172, 82, 332, 20)
+	; Download proxy row: checkbox (170 column) + address input from x=186.
+	$g_dlChkProxy = GUICtrlCreateCheckbox($g_tDownloadProxyLabel, $g_margin, 92, $g_chkW, 22)
+	$g_dlEdtProxy = GUICtrlCreateInput($g_dlProxyServer, $g_chkRightX, 90, 322, 26)
 	GUICtrlSetTip($g_dlChkProxy, T('Use a proxy for the download. The download needs both connectivity and speed.', '下载使用的网络代理。下载既要通，也要速度快。'))
 	GUICtrlSetTip($g_dlEdtProxy, T('Proxy address. HTTP: http://127.0.0.1:7890 - SOCKS5: socks5://127.0.0.1:1080', '代理地址。HTTP：http://127.0.0.1:7890；SOCKS5：socks5://127.0.0.1:1080'))
 
 	; Download accelerator row: checkbox + drop-down + site link (same line).
-	$g_dlChkAccel = GUICtrlCreateCheckbox($g_tDownloadAccelLabel, 8, 112, 160, 16)
-	Local $lblAccelSite = GUICtrlCreateLabel($ACCEL_SITE, 370, 112, 140, 17, $SS_NOTIFY)
+	$g_dlChkAccel = GUICtrlCreateCheckbox($g_tDownloadAccelLabel, $g_margin, 126, $g_chkW, 22)
+	Local $lblAccelSite = GUICtrlCreateLabel($ACCEL_SITE, 396, 128, 112, 20, $SS_NOTIFY)
 	GUICtrlSetColor($lblAccelSite, $g_linkColor)
-	GUICtrlSetFont($lblAccelSite, -1, 400, $g_linkUnderline)
+	; Same font family and size as the window font, underline only (UI_SPEC 1).
+	GUICtrlSetFont($lblAccelSite, $g_fontSize, $g_fontWeight, $g_linkUnderline)
 	GUICtrlSetCursor($lblAccelSite, $g_linkCursor)
 	GUICtrlSetTip($lblAccelSite, $ACCEL_SITE)
 	Local $nLink = UBound($g_linkRegistry)
 	ReDim $g_linkRegistry[$nLink + 1][2]
 	$g_linkRegistry[$nLink][0] = $lblAccelSite
 	$g_linkRegistry[$nLink][1] = $ACCEL_SITE
-	$g_dlCboAccel = GUICtrlCreateCombo('', 172, 110, 190, 200, BitOR($CBS_DROPDOWNLIST, $WS_VSCROLL))
+	$g_dlCboAccel = GUICtrlCreateCombo('', $g_chkRightX, 124, 190, 200, BitOR($CBS_DROPDOWNLIST, $WS_VSCROLL))
 	GUICtrlSetData($g_dlCboAccel, _AccelJoinList($g_accelDefaults), $g_dlAccelSelected)
 	GUICtrlSetTip($g_dlChkAccel, T('Rewrite GitHub download links with a built-in accelerator (faster downloads).', '用内置加速代理改写 GitHub 下载链接（加快下载速度）。'))
 	GUICtrlSetTip($g_dlCboAccel, T('The built-in accelerator to use when "download accelerator" is ticked.', '勾选"下载加速代理"时使用的内置加速代理。'))
 
 	; Custom accelerator row: checkbox + input (same line).
-	$g_dlChkAccelCustom = GUICtrlCreateCheckbox($g_tDownloadAccelCustomLabel, 8, 140, 160, 16)
-	$g_dlEdtAccelCustom = GUICtrlCreateInput($g_dlAccelCustom, 172, 138, 332, 20)
+	$g_dlChkAccelCustom = GUICtrlCreateCheckbox($g_tDownloadAccelCustomLabel, $g_margin, 160, $g_chkW, 22)
+	$g_dlEdtAccelCustom = GUICtrlCreateInput($g_dlAccelCustom, $g_chkRightX, 158, 322, 26)
 	GUICtrlSetTip($g_dlChkAccelCustom, T('Use your own accelerator address (tried first when the built-in option is also ticked).', '使用自己的加速代理地址（若同时勾选内置加速，则优先尝试）。'))
 	GUICtrlSetTip($g_dlEdtAccelCustom, T('Custom accelerator address, e.g. https://gh.example.com/', '自定义加速代理地址，例如 https://gh.example.com/'))
 
 	; Progress row.
-	$g_statusCompleteLabel = GUICtrlCreateLabel($g_tStatusCompleteLabel & $g_tColon, 8, 172, 110, 17)
-	$g_dlCompleteValue = GUICtrlCreateLabel('', 120, 172, 384, 17)
+	$g_statusCompleteLabel = GUICtrlCreateLabel($g_tStatusCompleteLabel & $g_tColon, $g_margin, 192, 110, 20)
+	$g_dlCompleteValue = GUICtrlCreateLabel('', 128, 192, 380, 20)
 
 	; Changelog.
-	$changelogLabel = GUICtrlCreateLabel($g_tStatusChangelogLabel & $g_tColon, 8, 196, 110, 17)
+	$changelogLabel = GUICtrlCreateLabel($g_tStatusChangelogLabel & $g_tColon, $g_margin, 220, $g_contentW, 20)
 	; The changelog stays plain text: addresses inside it are not clickable.
-	$changelogEdit = GUICtrlCreateEdit($changelogText, 8, 218, 496, 272, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_AUTOHSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_HSCROLL, $WS_VSCROLL))
+	$changelogEdit = GUICtrlCreateEdit($changelogText, $g_margin, 244, $g_contentW, 246, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_AUTOHSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_HSCROLL, $WS_VSCROLL))
 
 	; Hint + buttons.
-	$g_dlHintLabel = GUICtrlCreateLabel('', 8, 498, 496, 30)
+	$g_dlHintLabel = GUICtrlCreateLabel('', $g_margin, 498, $g_contentW, 40)
 	GUICtrlSetColor($g_dlHintLabel, 0x0000AA)
-	$g_dlOpenFolderButton = GUICtrlCreateButton($g_tOpenFolderButton, 294, 560, 130, 25, $WS_GROUP)
-	$g_statusUpdateButton = GUICtrlCreateButton($g_tUpdateButton, 344, 560, 80, 25, $WS_GROUP)
-	$g_dlRedefineButton = GUICtrlCreateButton($g_tSettingsButton, 8, 560, 120, 25, $WS_GROUP)
-	$g_dlStartButton = GUICtrlCreateButton($g_tStartButton, 432, 560, 80, 25, $WS_GROUP)
-	$g_dlCloseButton = GUICtrlCreateButton($g_tCloseButton, 432, 560, 80, 25, $WS_GROUP)
+	$g_dlOpenFolderButton = GUICtrlCreateButton($g_tOpenFolderButton, 138, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
+	$g_statusUpdateButton = GUICtrlCreateButton($g_tUpdateButton, 294, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
+	$g_dlRedefineButton = GUICtrlCreateButton($g_tSettingsButton, $g_margin, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
+	$g_dlStartButton = GUICtrlCreateButton($g_tStartButton, $g_winW - $g_margin - $g_msgBtnW, $g_winH - $g_margin - $g_btnH, $g_msgBtnW, $g_btnH, $WS_GROUP)
+	$g_dlCloseButton = GUICtrlCreateButton($g_tCloseButton, $g_winW - $g_margin - $g_msgBtnW, $g_winH - $g_margin - $g_btnH, $g_msgBtnW, $g_btnH, $WS_GROUP)
 	GUICtrlSetTip($g_dlOpenFolderButton, T('Open the folder', '打开文件夹'))
 	GUICtrlSetTip($g_statusUpdateButton, T('Extract the downloaded archive into the install folder', '把下载的压缩包解压安装到程序目录'))
 	GUICtrlSetTip($g_dlRedefineButton, T('Redefine the configuration (repository URL / asset file)', '重新定义配置（仓库地址 / 资源文件）'))
 	GUICtrlSetTip($g_dlStartButton, T('Start the download. While running it becomes Pause.', '开始下载。下载中变为"暂停"。'))
+	GUICtrlSetTip($g_dlCloseButton, T('Close the window', '关闭窗口'))
 	GUICtrlSetState($g_dlOpenFolderButton, $GUI_HIDE)
 	GUICtrlSetState($g_statusUpdateButton, $GUI_HIDE)
 	GUICtrlSetState($g_dlCloseButton, $GUI_HIDE)
@@ -353,11 +359,11 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody, $releaseId = '', $
 				If $state = 'idle' Or $state = 'paused' Then
 					; Validate: checked checkboxes must have non-empty inputs.
 					If GUICtrlRead($g_dlChkProxy) = $GUI_CHECKED And StringStripWS(GUICtrlRead($g_dlEdtProxy), 3) = '' Then
-						MsgBox($MB_ICONWARNING, 'GitUpdater', T('Please enter the download proxy address, e.g. http://127.0.0.1:7890 or socks5://127.0.0.1:1080.', '请填写下载代理地址，例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080。'))
+						MsgBox($MB_ICONWARNING, $g_appName, T('Please enter the download proxy address, e.g. http://127.0.0.1:7890 or socks5://127.0.0.1:1080.', '请填写下载代理地址，例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080。'))
 						ContinueLoop
 					EndIf
 					If GUICtrlRead($g_dlChkAccelCustom) = $GUI_CHECKED And StringStripWS(GUICtrlRead($g_dlEdtAccelCustom), 3) = '' Then
-						MsgBox($MB_ICONWARNING, 'GitUpdater', T('Please enter the custom accelerator address, e.g. https://gh.example.com/', '请填写自定义加速代理地址，例如 https://gh.example.com/'))
+						MsgBox($MB_ICONWARNING, $g_appName, T('Please enter the custom accelerator address, e.g. https://gh.example.com/', '请填写自定义加速代理地址，例如 https://gh.example.com/'))
 						ContinueLoop
 					EndIf
 
@@ -409,15 +415,13 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody, $releaseId = '', $
 					EndIf
 
 					If $dlResult = 'failed' Then
-						; Download failed after all attempts.
+						; Download failed after all attempts. Keep the partial
+						; file in both modes: a single-connection download can
+						; be resumed from it too (Range: bytes=N-).
 						GUIDelete($g_dlForm)
 						$g_dlForm = 0
 						_ClearLinkRegistry()
-						If $useSegmented Then
-							LogW('Keeping the partial file for a later resume: ' & $g_downloadFile)
-						Else
-							CleanUpDownload(True)
-						EndIf
+						LogW('Keeping the partial file for a later resume: ' & $g_downloadFile)
 						FatalError(T('Could not download the release asset:', '无法下载 Release 资源：') & @CRLF & $assetUrl & @CRLF & @CRLF & T('Error code: ', '错误代码：') & $downloadError & @CRLF & T('Attempts: ', '尝试次数：') & $maxAttempts)
 						Return False
 					EndIf
@@ -467,7 +471,7 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody, $releaseId = '', $
 						ContinueLoop
 					EndIf
 					If ($g_softwareUrl <> $oldUrl Or $g_assetFile <> $oldAsset) And _DlHasPartialProgress() Then
-						Local $ans = MsgBox($MB_YESNO Or $MB_ICONWARNING, 'GitUpdater', T('Changing the download address or file name will discard the already downloaded part. Continue?', '修改下载地址或文件名将丢弃已下载的部分，是否继续？'))
+						Local $ans = MsgBox($MB_YESNO Or $MB_ICONWARNING, $g_appName, T('Changing the download address or file name will discard the already downloaded part. Continue?', '修改下载地址或文件名将丢弃已下载的部分，是否继续？'))
 						If $ans = $IDNO Then
 							; The user chose not to continue: restore the
 							; old configuration (ShowSettings already saved
@@ -643,11 +647,20 @@ Func _DlRunDownload($assetUrl, ByRef $remoteSize, ByRef $useSegmented, ByRef $se
 				LogW('Resuming a download interrupted by a previous run')
 			EndIf
 		EndIf
+	; Single connection: no progress file is involved — the partial file itself
+	; is the resume point. Continue from its current size when the total size
+	; is known and the partial file is smaller than it.
+	ElseIf Not $useSegmented And $remoteSize > 0 And FileExists($g_downloadFile) Then
+		Local $partial = FileGetSize($g_downloadFile)
+		If $partial > 0 And $partial < $remoteSize Then
+			$segResume = True
+			LogW('Resuming single-connection download: ' & $partial & ' of ' & $remoteSize & ' bytes already downloaded')
+		EndIf
 	EndIf
 
 	; Notify the user if there's a partial download but it cannot be resumed.
 	If Not $segResume And FileExists($g_downloadFile) And FileGetSize($g_downloadFile) > 0 Then
-		MsgBox($MB_ICONINFORMATION, 'GitUpdater', T('The previous download cannot be resumed. The download will start from the beginning.', '之前的下载无法断点续传，将从头开始下载。'))
+		MsgBox($MB_ICONINFORMATION, $g_appName, T('The previous download cannot be resumed. The download will start from the beginning.', '之前的下载无法断点续传，将从头开始下载。'))
 	EndIf
 
 	; -- Retry loop --------------------------------------------------------------
@@ -721,7 +734,10 @@ Func _DlRunDownload($assetUrl, ByRef $remoteSize, ByRef $useSegmented, ByRef $se
 		LogW('[ERROR] Download attempt ' & $attempt & ' failed, error=' & $downloadError)
 
 		; Decide whether the next attempt can resume from the partial file.
-		$segResume = _AccelCanResume($g_downloadFile, $remoteSize, $g_downloadSegments)
+		; Pass the segment count actually used by this attempt: single-connection
+		; downloads run with 1 segment regardless of the configured value.
+		Local $attemptSegments = $useSegmented ? $g_downloadSegments : 1
+		$segResume = _AccelCanResume($g_downloadFile, $remoteSize, $attemptSegments)
 		If $segResume Then LogW('Next attempt will resume from the partial file')
 	Next
 

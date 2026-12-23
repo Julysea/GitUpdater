@@ -77,6 +77,23 @@ Global $g_iniFile = $g_workingDir & 'gitupdater.ini'
 Global Const $g_winW = 520
 Global Const $g_winH = 600
 
+; UI constants (see docs\UI_SPEC.md): program name, font, margins, control
+; sizes and button geometry. Every window applies the font once after
+; creation (GUISetFont) and aligns its controls to these values.
+Global Const $g_appName = 'GitUpdater'
+Global Const $g_fontName = 'Microsoft YaHei'
+Global Const $g_fontSize = 10          ; pt, one step above the system default
+Global Const $g_fontWeight = 400       ; regular, never bold/italic
+Global Const $g_margin = 12            ; left/right margin
+Global Const $g_contentW = $g_winW - 2 * $g_margin ; content width (496)
+Global Const $g_btnW = 120             ; main action button width
+Global Const $g_btnH = 30              ; main action button height
+Global Const $g_btnInlineH = 26        ; inline helper button height
+Global Const $g_msgBtnW = 86           ; message window button width
+Global Const $g_chkW = 170             ; checkbox label column width
+Global Const $g_chkRightX = 186        ; controls right of a checkbox start here
+Global Const $g_rowGap = 6             ; minimum gap between rows
+
 ; Settings (defaults are used on the first run and then written to the ini)
 Global $g_softwareUrl = ''
 Global $g_assetFile = ''
@@ -185,16 +202,19 @@ Global $g_checkDetails = ''
 ; by ShowCheckResult.
 Global $g_checkSkippedNote = ''
 
-; Translations
+; Translations (English defaults; SetLanguage fills the localized values).
+; Short button labels are padded with spaces so buttons of the same row have
+; a visually equal text width (UI_SPEC 7.1).
 Global $g_tOKButton = '&Ok'
 Global $g_tCancelButton = '&Cancel'
 Global $g_tYesButton = '&Yes'
-Global $g_tNoButton = '&No'
+Global $g_tNoButton = '&No '
 Global $g_tCloseButton = '&Close'
 Global $g_tSettingsButton = '&Settings'
 Global $g_tHelpButton = '&Help'
 Global $g_tOpenFolderButton = '&Open folder'
 Global $g_tUpdateButton = '&Update'
+Global $g_tDownloadButton = '&Download'
 Global $g_tStatusFormTitle = 'GitUpdater Status'
 Global $g_tStatusDownloadLabel = 'Downloading'
 Global $g_tStatusCompleteLabel = 'Complete'
@@ -219,6 +239,10 @@ Global $g_tDownloadAccelCustomLabel = 'Custom download accelerator'
 Global $g_tCheckProxyLabel = 'Update-check proxy'
 Global $g_tWaitStartHint = 'Click "Start" to begin the download.'
 Global $g_tPausedHint = 'Paused. Change the proxy combination, then click "Start" to continue.'
+Global $g_tCheckingLabel = 'Checking for updates...'
+Global $g_tUpToDateLabel = 'You already have the latest version.'
+Global $g_tNewVersionLabel = 'A new version is available.'
+Global $g_tCheckFailedLabel = 'Could not check for updates.'
 
 Main()
 Exit
@@ -479,7 +503,7 @@ Func Main()
 	; The exe probe found a plain executable (not an extractable installer):
 	; tell the user with a popup that the file was only downloaded.
 	If $g_exeProbeRejected Then
-		MsgBox($MB_ICONINFORMATION, 'GitUpdater', $g_tExeNotSupportedHintLabel)
+		MsgBox($MB_ICONINFORMATION, $g_appName, $g_tExeNotSupportedHintLabel)
 	EndIf
 
 	IniWrite($g_iniFile, 'General', 'LastUpdatedVersion', $versionLabel)

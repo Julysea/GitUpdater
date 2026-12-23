@@ -18,7 +18,7 @@ EndFunc
 
 Func FatalError($msg)
 	LogW('[ERROR] ' & $msg)
-	ShowLinkMessage('GitUpdater', $msg)
+	ShowLinkMessage($g_appName, $msg)
 EndFunc
 
 Func okExit()

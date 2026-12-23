@@ -151,7 +151,7 @@ CreateFile 用 CREATE_ALWAYS + GENERIC_WRITE，**共享模式设为读写共享*
 
 ### 约束
 
-- 只作用于分段下载；单连接下载失败仍删除文件重来。
+- 分段下载与单连接下载都支持续传（单连接见下文"单连接断点续传"）。
 - 不引入新依赖，进度文件用 INI 格式（AutoIt 原生 IniWrite/IniRead）。
 - 进度文件与目标文件同目录（安装目录），后缀 `.gitupdater`。
 - 恢复前必须校验，任何一项不符即回退全新下载，绝不拼出损坏文件。
@@ -269,5 +269,65 @@ Seg0=...             ; 各段已接收字节（Seg0..SegN-1）
 - [x] 目标文件被手动删除/截断 → 忽略进度文件，全新下载
 - [x] 过期进度文件（目标文件不存在）→ 扫描时自动删除
 - [x] 下载成功 → 进度文件删除
-- [x] 单连接下载失败 → 仍删除文件重来（不受续传影响）
+- [x] 单连接下载失败 → 保留部分文件，重试从断点继续
 - [x] 恢复后更新说明、版本号显示正确（编码/解码往返）
+
+## 单连接断点续传 — 实现文档
+
+### 目标
+
+小于 `SegmentThreshold` 的文件（或服务器不支持 Range 时的回退）走单连接下载。此前单连接下载没有任何续传：暂停、失败、取消后部分文件被截断或清理，下次从头下载。本节让单连接下载也支持断点续传。
+
+### 核心设计
+
+#### 原理
+
+单连接续传不需要进度文件：**已下载字节数就是目标文件的当前大小**。重试或下次运行时，以文件当前大小为断点，curl 设置 `CURLOPT_RANGE = "N-"`（发 `Range: bytes=N-`，与分段下载相同的方式），服务器返回 206 时从断点追加写入。
+
+与分段下载的两级续传对应：
+
+1. **进程内续传（重试/换加速节点）**：某次尝试失败后部分文件保留，下一次尝试以文件当前大小续传。
+2. **跨进程续传（重启）**：单连接没有进度文件，`_NetSegProgressFind` 扫不到，重启后仍走检查流程；检查完成进入下载窗口时，发现目标文件已有部分数据（且小于远端总大小）即从断点继续。
+
+#### 关键决策
+
+1. **不引入进度文件。** 单连接是顺序写，文件当前大小就是精确断点，进度文件是冗余的；也避免了"仅凭部分文件跳过检查"带来的文件与仓库不匹配风险。
+2. **服务器不支持 Range 时自动回退。** 续传请求收到 200（而非 206）说明服务器忽略了 Range、把整个文件重发了一遍，此时文件已被写坏（旧部分 + 完整副本），截断文件后从头重下，日志记 WARN。
+3. **进度计数加续传偏移。** curl 的 `dlnow` 只计本次尝试的字节，进度回调统一加 `$g_curlResumeOffset`，百分比跨续传连续（与分段下载"received 从磁盘已有字节起算"一致）。
+4. **加速节点切换保留续传状态。** `_AccelCanResume` 对单连接改为"文件存在且 0 < 大小 < 总大小"即返回 True，换节点/回退直连时带着断点继续，不再每个节点都从头下。
+5. **全部尝试失败后保留部分文件。** 与分段下载行为一致（此前单连接失败会 `CleanUpDownload(True)` 删除）。
+
+### 技术要点
+
+#### 1. net.au3
+
+- `_NetCreateFile($path, $append = False)`：`$append = True` 用 `OPEN_EXISTING`（disposition=3）打开已有部分文件，不截断；默认 `CREATE_ALWAYS` 不变。
+- `_NetTransfer($url, $headers, $file, $callback = '', $fallbackTotal = 0, $resumeFrom = 0)`：
+  - `$resumeFrom > 0` 时先校验部分文件存在且大小恰好等于 `$resumeFrom`，不符则记 WARN 从头下载；
+  - 以追加模式打开文件后，用 `SetFilePointerEx`（FILE_END）把文件指针移到末尾——写入回调 `_NetCurlWrite` 从指针当前位置顺序写，CreateFile 默认指针在 0，不移位会从文件头覆盖；
+  - 设置 `CURLOPT_RANGE = "$resumeFrom-"`（显式开放 Range 头，与分段下载已验证的方式一致；不用 `CURLOPT_RESUME_FROM_LARGE`），`$g_curlResumeOffset = $resumeFrom`；
+  - 进度回调 `_NetCurlProgress` 上报 `$g_curlResumeOffset + $dlnow`；续传时总大小用 `$fallbackTotal`（curl 的 `dltotal` 在 206 响应下只是剩余字节数）；
+  - 传输结束：续传请求收到 200 → 截断文件、递归调用自身从头重下（`$resumeFrom = 0`）；
+  - 清理阶段重置 `$g_curlResumeOffset = 0`。
+- `NetDownload` 增加 `$resumeFrom` 参数透传。`NetGet` 等现有调用不受影响（默认 0）。
+
+#### 2. accel.au3
+
+- `_AccelCanResume($file, $size, $segments)`：分段（`$segments > 1`）逻辑不变（文件等于预分配全尺寸 + `$g_netSegProgress` 有效）；单连接（`$segments <= 1`）改为 `0 < FileGetSize($file) < $size` 即返回 True。
+- `_AccelRunDownload`：单连接且 `$resume = True` 时，`$resumeFrom = FileGetSize($file)` 传给 `NetDownload`。
+
+#### 3. download.au3
+
+- `_DlRunDownload` 跨进程恢复检查：分段逻辑不变；新增单连接分支——目标文件存在且 `0 < 大小 < $remoteSize` 时置 `$segResume = True`（日志 "Resuming single-connection download: N of M bytes already downloaded"）。"之前的下载无法断点续传"提示框只在真的不能续时出现。
+- 重试循环：失败后 `_AccelCanResume` 传入本次尝试实际使用的分段数（单连接为 1，而非配置的 `$g_downloadSegments`）。
+- 全部尝试失败：单连接也保留部分文件（日志 "Keeping the partial file for a later resume"），不再 `CleanUpDownload(True)`。
+
+### 测试清单
+
+- [ ] 单连接下载中途暂停 → 点开始从断点继续，百分比连续
+- [ ] 单连接下载中途关窗口 → 重走检查流程后从断点继续
+- [ ] 加速节点失败 → 换节点/直连带着断点继续
+- [ ] 服务器不支持 Range（返回 200）→ 截断重下，日志有 WARN
+- [ ] 部分文件 ≥ 远端总大小（远端文件变小）→ 丢弃重下
+- [ ] 单连接下载完成 → 文件完整（大小 == 远端大小）
+- [ ] 分段下载续传不受影响（回归）

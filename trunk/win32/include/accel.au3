@@ -147,17 +147,27 @@ Func _AccelTryDownload($url, $file, $size, $segments, $resume, $callback)
 	Return SetError($err, $status, $ok)
 EndFunc
 
-; True when a failed attempt left resumable per-segment progress: the target
-; file exists at the full (preallocated) size and $g_netSegProgress holds one
-; value per segment. Used to carry the resume state across accelerator
-; switches inside one _AccelTryDownload run.
+; True when a failed attempt left resumable progress:
+; - Segmented ($segments > 1): the target file exists at the full
+;   (preallocated) size and $g_netSegProgress holds one value per segment.
+; - Single connection ($segments <= 1): the target file exists with some
+;   bytes but not the full size; the next attempt continues from the current
+;   file size via an open-ended Range request.
+; Used to carry the resume state across accelerator switches inside one
+; _AccelTryDownload run.
 Func _AccelCanResume($file, $size, $segments)
 	If $size <= 0 Or $segments < 1 Then Return False
 	If Not FileExists($file) Then Return False
-	If FileGetSize($file) <> $size Then Return False
-	If Not IsArray($g_netSegProgress) Then Return False
-	If UBound($g_netSegProgress) <> $segments Then Return False
-	Return True
+	Local $have = FileGetSize($file)
+	If $segments > 1 Then
+		If $have <> $size Then Return False
+		If Not IsArray($g_netSegProgress) Then Return False
+		If UBound($g_netSegProgress) <> $segments Then Return False
+		Return True
+	EndIf
+	; Single connection: resumable while the partial file is smaller than the
+	; total. A file at or above the total size is either complete or stale.
+	Return $have > 0 And $have < $size
 EndFunc
 
 ; Run one download attempt (segmented or single) and return its result.
@@ -171,7 +181,11 @@ Func _AccelRunDownload($url, $file, $size, $segments, $resume, $callback)
 	If $segments > 1 And $size > 0 Then
 		$ok = NetDownloadSegmented($url, $file, $size, $segments, $callback, $resume)
 	Else
-		$ok = NetDownload($url, $file, $callback, $size)
+		; Single connection: when resuming, continue from the bytes already
+		; on disk (the file size is the resume offset).
+		Local $resumeFrom = 0
+		If $resume And FileExists($file) Then $resumeFrom = FileGetSize($file)
+		$ok = NetDownload($url, $file, $callback, $size, $resumeFrom)
 	EndIf
 	$err = @error
 	$status = @extended

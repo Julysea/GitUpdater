@@ -23,7 +23,7 @@ It reads the latest release from the release host, downloads the specified relea
 * The settings window has only two buttons, "Ok" and "Cancel": "Ok" saves and returns to the previous window; "Cancel" or closing the window discards changes and returns to the previous window. On first run and with `--settings`, both exit the program
 * Download progress, automatic retry on failure, release notes
 * Segmented parallel downloads: large files (over 10 MB by default) are split into multiple segments (4 by default) and downloaded in parallel for higher speed; small files or servers without Range support fall back to a single connection automatically
-* Resume: an interrupted segmented download (cancel, failure, crash, reboot) continues from where it stopped; retries do not start over, and the next run resumes the unfinished download directly without re-checking the repository
+* Resume: an interrupted download (cancel, failure, crash, reboot) continues from where it stopped; retries do not start over. Segmented downloads keep a progress file, so the next run resumes the unfinished download directly without re-checking the repository; single-connection downloads (small files) resume from the breakpoint after the check flow completes
 * Confirmation window shows update details; updates only proceed after clicking "Yes"
 * Clicking "No" or closing the window cancels the update
 * Shows "Update complete" after finishing, waits for user to click "Close" before exiting; an "Open folder" button opens the software directory in Explorer
@@ -342,7 +342,7 @@ GitUpdater.exe --force
    * Only proceed after clicking "Yes" (with `--force` it continues automatically)
    * Clicking "No" or closing the window exits without downloading
    * "Settings" → open the settings window: "Ok" saves and shows the check window again with a new check; "Cancel" returns to the check window
-10. Show download progress and download the asset; retry on failure according to `DownloadRetries`. A failed or canceled segmented download keeps its partial file and progress file; retries and the next run continue from the breakpoint.
+10. Show download progress and download the asset; retry on failure according to `DownloadRetries`. A failed or canceled download keeps its partial file; retries and the next run continue from the breakpoint (segmented downloads also keep the progress file, so the next run resumes directly without re-checking).
 11. If "Update automatically after the download finishes" is ticked (default), continue below; otherwise the window shows a hint and an Update button: click Update to install, click Close or close the window to keep the file and exit.
 12. Process the downloaded file based on its extension and `ExtractMode`:
     * zip / 7z / rar / tar / tar.gz / tar.bz2 / tar.xz → auto-extract
@@ -369,7 +369,7 @@ GitUpdater.exe --force
 * The source file contains Chinese strings and must be saved as **UTF-8 with BOM**.
 * On download failure, automatic retries are performed; total attempts = `DownloadRetries` + 1.
 * Segmented parallel downloads: files larger than `SegmentThreshold` (10 MB by default) are first probed with a HEAD request for Range support; if supported, they are split into `DownloadSegments` segments (4 by default) and downloaded in parallel; otherwise (or for smaller files) a single connection is used.
-* Resume: during a segmented download, progress is saved to a progress file `<file name>.gitupdater` next to the download file (every 5 seconds). After an interrupted download (cancel, failure, crash, reboot), the next run resumes from the breakpoint without re-checking the repository; a progress file that does not match its target file is discarded and the download starts over; the progress file is deleted automatically when the download completes.
+* Resume: all downloads support resuming from a breakpoint. Single-connection downloads use the size of the already downloaded part as the breakpoint; retries and the next run send a Range request to continue from it (if the server does not support Range, the download starts over automatically). During a segmented download, progress is saved to a progress file `<file name>.gitupdater` next to the download file (every 5 seconds). After an interrupted download (cancel, failure, crash, reboot), the next run resumes from the breakpoint without re-checking the repository; a progress file that does not match its target file is discarded and the download starts over; the progress file is deleted automatically when the download completes.
 * After successful archive extraction, the downloaded file is deleted according to `DeleteDownloadedFiles`.
 * Download-only mode (non-archive formats) always keeps the downloaded file.
 * Networking uses libcurl 8.23.0 (x64), embedded into the exe at compile time and unpacked to `%TEMP%\GitUpdater_libcurl_8.23.0.dll` on first run; a `lib\libcurl-x64.dll` next to the exe takes precedence. See `trunk/win32/lib/LICENSE-curl.txt` for the curl license.

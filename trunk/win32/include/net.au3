@@ -26,6 +26,9 @@ Global $g_curlProgressFunc = ''
 Global $g_curlFallbackTotal = 0
 Global $g_curlReceived = 0
 Global $g_curlTotal = 0
+Global $g_curlResumeOffset = 0 ; bytes already on disk when a resumed transfer
+                                ; started; added to the progress counters so the
+                                ; percentage stays continuous across the resume
 Global $g_curlPumpGui = False   ; pump GUI messages inside the transfer loop
 Global $g_pumpGuiHook = ''      ; optional Call($hook, $msg) while pumping
 Global $g_netAbort = False      ; set by the hook to stop the running transfer
@@ -251,8 +254,12 @@ Func _NetCurlSetOpt($h, $opt, $type, $value)
 	EndSwitch
 EndFunc
 
-Func _NetCreateFile($path)
-	Local $a = DllCall('kernel32.dll', 'ptr', 'CreateFileW', 'wstr', $path, 'dword', 0x40000000, 'dword', 0, 'ptr', 0, 'dword', 2, 'dword', 0x80, 'ptr', 0)
+; Open $path for writing. $append = True opens an existing file without
+; truncating it (OPEN_EXISTING), so a partial download can be resumed;
+; $append = False (default) creates or truncates the file (CREATE_ALWAYS).
+Func _NetCreateFile($path, $append = False)
+	Local $disp = $append ? 3 : 2
+	Local $a = DllCall('kernel32.dll', 'ptr', 'CreateFileW', 'wstr', $path, 'dword', 0x40000000, 'dword', 0, 'ptr', 0, 'dword', $disp, 'dword', 0x80, 'ptr', 0)
 
 	If @error Or Not IsArray($a) Then Return SetError(1, @error, 0)
 	If $a[0] = 0 Or $a[0] = -1 Then Return SetError(2, 0, 0)
@@ -275,15 +282,20 @@ Func _NetCurlWrite($ptr, $size, $nmemb, $userdata)
 EndFunc
 
 ; Progress callback: forward the counters to the caller's progress function.
-; Returning non-zero aborts the transfer.
+; Returning non-zero aborts the transfer. On a resumed transfer $dlnow counts
+; only the bytes of this attempt and $dltotal is the remaining size, so the
+; resume offset is added to the received count and the full size (passed as
+; $fallbackTotal by the caller) is used as the total, keeping the reported
+; percentage relative to the whole file.
 Func _NetCurlProgress($clientp, $dltotal, $dlnow, $ultotal, $ulnow)
 	Local $total = $dltotal
 
 	If $total <= 0 Then $total = $g_curlFallbackTotal
+	If $g_curlResumeOffset > 0 And $g_curlFallbackTotal > 0 Then $total = $g_curlFallbackTotal
 	$g_curlTotal = $total
 
 	If $g_curlProgressFunc <> '' Then
-		If Call($g_curlProgressFunc, $dlnow, $total) = False Then Return 1
+		If Call($g_curlProgressFunc, $g_curlResumeOffset + $dlnow, $total) = False Then Return 1
 	EndIf
 	Return 0
 EndFunc
@@ -311,11 +323,16 @@ Func _NetPumpGui()
 EndFunc
 
 ; GET $url and write the body to $file. $callback($received, $total) may
-; return False to cancel. Returns True/False with SetError(code, httpStatus):
+; return False to cancel. With $resumeFrom > 0 the file already holds the
+; first $resumeFrom bytes of an earlier attempt: it is opened without
+; truncating and curl continues from that offset (Range: bytes=N-). When the
+; server ignores the Range request and sends the whole file again (HTTP 200
+; instead of 206), the file is truncated and the download restarts from 0.
+; Returns True/False with SetError(code, httpStatus):
 ;   1  libcurl is missing        2  transport/TLS/proxy error
 ;   7  cannot create the file    9  canceled by the callback
 ;   10 HTTP status is not 2xx
-Func _NetTransfer($url, $headers, $file, $callback = '', $fallbackTotal = 0)
+Func _NetTransfer($url, $headers, $file, $callback = '', $fallbackTotal = 0, $resumeFrom = 0)
 	Local $hCurl = 0
 	Local $slist = 0
 	Local $tErr = DllStructCreate('char[512]')
@@ -331,161 +348,236 @@ Func _NetTransfer($url, $headers, $file, $callback = '', $fallbackTotal = 0)
 	Local $hMulti = 0
 	Local $canceled = False
 	Local $paused = False
+	Local $resumed = False
+	Local $restart = False
 
 	$g_netStatus = 0
 	$g_netLastError = ''
 	$g_curlReceived = 0
 	$g_curlTotal = 0
+	$g_curlResumeOffset = 0
 
 	If _NetCurlInit() = -1 Then Return SetError(1, 0, False)
 
-	$g_curlFile = _NetCreateFile($file)
-	If @error Or $g_curlFile = 0 Then Return SetError(7, 0, False)
-
-	_NetCurlCallbacks()
-	If $g_curlWriteCb = 0 Or $g_curlProgressCb = 0 Then
-		DllCall('kernel32.dll', 'bool', 'CloseHandle', 'ptr', $g_curlFile)
-		$g_curlFile = 0
-		Return SetError(2, 0, False)
+	; Validate the resume request: the partial file must exist at exactly the
+	; requested offset. Anything else means the data is stale; start over.
+	If $resumeFrom > 0 Then
+		If FileExists($file) And FileGetSize($file) = $resumeFrom Then
+			$resumed = True
+		Else
+			LogW('[WARN] Resume requested but the partial file is missing or has the wrong size; starting over')
+			$resumeFrom = 0
+		EndIf
 	EndIf
 
-	$a = DllCall($g_curlDll, 'ptr', 'curl_easy_init')
-	If @error Or Not IsArray($a) Or $a[0] = 0 Then
-		DllCall('kernel32.dll', 'bool', 'CloseHandle', 'ptr', $g_curlFile)
-		$g_curlFile = 0
-		Return SetError(2, 0, False)
-	EndIf
-	$hCurl = $a[0]
+	; One attempt per loop pass. The only reason to loop again is the 200
+	; fallback at the bottom (the server ignored the Range request): the file
+	; is truncated and the attempt restarts from 0.
+	While True
+		$g_curlFile = _NetCreateFile($file, $resumed)
+		If @error Or $g_curlFile = 0 Then Return SetError(7, 0, False)
 
-	_NetCurlSetOpt($hCurl, $CURLOPT_URL, 'str', $url)
-	_NetCurlSetOpt($hCurl, $CURLOPT_USERAGENT, 'str', $g_userAgent)
-	_NetCurlSetOpt($hCurl, $CURLOPT_ERRORBUFFER, 'ptr', DllStructGetPtr($tErr))
-	_NetCurlSetOpt($hCurl, $CURLOPT_WRITEFUNCTION, 'ptr', DllCallbackGetPtr($g_curlWriteCb))
-	_NetCurlSetOpt($hCurl, $CURLOPT_WRITEDATA, 'ptr', 0)
-	_NetCurlSetOpt($hCurl, $CURLOPT_XFERINFOFUNCTION, 'ptr', DllCallbackGetPtr($g_curlProgressCb))
-	_NetCurlSetOpt($hCurl, $CURLOPT_XFERINFODATA, 'ptr', 0)
-	_NetCurlSetOpt($hCurl, $CURLOPT_NOPROGRESS, 'long', 0)
-	_NetCurlSetOpt($hCurl, $CURLOPT_FOLLOWLOCATION, 'long', 1)
-	_NetCurlSetOpt($hCurl, $CURLOPT_MAXREDIRS, 'long', 10)
-	_NetCurlSetOpt($hCurl, $CURLOPT_NOSIGNAL, 'long', 1)
-	_NetCurlSetOpt($hCurl, $CURLOPT_CONNECTTIMEOUT, 'long', 30)
-	_NetCurlSetOpt($hCurl, $CURLOPT_LOW_SPEED_LIMIT, 'long', 1)
-	_NetCurlSetOpt($hCurl, $CURLOPT_LOW_SPEED_TIME, 'long', 60)
-	_NetCurlSetOpt($hCurl, $CURLOPT_SSL_VERIFYPEER, 'long', 1)
-	_NetCurlSetOpt($hCurl, $CURLOPT_SSL_VERIFYHOST, 'long', 2)
-	_NetCurlSetOpt($hCurl, $CURLOPT_PROTOCOLS_STR, 'str', 'http,https')
-	_NetCurlSetOpt($hCurl, $CURLOPT_REDIR_PROTOCOLS_STR, 'str', 'http,https')
-	; identity keeps the byte counters equal to Content-Length.
-	_NetCurlSetOpt($hCurl, $CURLOPT_ACCEPT_ENCODING, 'str', 'identity')
+		; On resume the write callback appends at the current file pointer, and
+		; CreateFile starts it at 0. Move it to the end of the existing partial
+		; data so the response body (bytes $resumeFrom..end) lands at the right
+		; offsets instead of overwriting the beginning.
+		If $resumed Then
+			Local $tNewPos = DllStructCreate('int64')
+			Local $r = DllCall('kernel32.dll', 'bool', 'SetFilePointerEx', 'ptr', $g_curlFile, 'int64', 0, 'ptr', DllStructGetPtr($tNewPos), 'dword', 2)
+			If @error Or Not IsArray($r) Or $r[0] = 0 Then
+				DllCall('kernel32.dll', 'bool', 'CloseHandle', 'ptr', $g_curlFile)
+				$g_curlFile = 0
+				Return SetError(7, 0, False)
+			EndIf
+		EndIf
 
-	If $headers <> '' Then
-		$lines = StringSplit($headers, @CRLF, 1)
-		For $i = 1 To $lines[0]
-			If StringStripWS($lines[$i], 3) = '' Then ContinueLoop
-			$a = DllCall($g_curlDll, 'ptr', 'curl_slist_append', 'ptr', $slist, 'str', $lines[$i])
-			If IsArray($a) Then $slist = $a[0]
-		Next
-		If $slist <> 0 Then _NetCurlSetOpt($hCurl, $CURLOPT_HTTPHEADER, 'ptr', $slist)
-	EndIf
+		_NetCurlCallbacks()
+		If $g_curlWriteCb = 0 Or $g_curlProgressCb = 0 Then
+			DllCall('kernel32.dll', 'bool', 'CloseHandle', 'ptr', $g_curlFile)
+			$g_curlFile = 0
+			Return SetError(2, 0, False)
+		EndIf
 
-	$proxy = _NetProxyConfig()
-	If $proxy[0] <> '' Then
-		_NetCurlSetOpt($hCurl, $CURLOPT_PROXY, 'str', $proxy[0])
-		If $proxy[1] <> '' Then _NetCurlSetOpt($hCurl, $CURLOPT_NOPROXY, 'str', $proxy[1])
-		$proxyText = $proxy[0] & ' (scope=' & $g_netScope & ')'
-	Else
-		$proxyText = 'none (direct connection, scope=' & $g_netScope & ')'
-	EndIf
-	LogW('Using proxy: ' & $proxyText)
+		$a = DllCall($g_curlDll, 'ptr', 'curl_easy_init')
+		If @error Or Not IsArray($a) Or $a[0] = 0 Then
+			DllCall('kernel32.dll', 'bool', 'CloseHandle', 'ptr', $g_curlFile)
+			$g_curlFile = 0
+			Return SetError(2, 0, False)
+		EndIf
+		$hCurl = $a[0]
 
-	$g_curlProgressFunc = $callback
-	$g_curlFallbackTotal = $fallbackTotal
-	$g_curlTotal = $fallbackTotal
+		_NetCurlSetOpt($hCurl, $CURLOPT_URL, 'str', $url)
+		_NetCurlSetOpt($hCurl, $CURLOPT_USERAGENT, 'str', $g_userAgent)
+		_NetCurlSetOpt($hCurl, $CURLOPT_ERRORBUFFER, 'ptr', DllStructGetPtr($tErr))
+		_NetCurlSetOpt($hCurl, $CURLOPT_WRITEFUNCTION, 'ptr', DllCallbackGetPtr($g_curlWriteCb))
+		_NetCurlSetOpt($hCurl, $CURLOPT_WRITEDATA, 'ptr', 0)
+		_NetCurlSetOpt($hCurl, $CURLOPT_XFERINFOFUNCTION, 'ptr', DllCallbackGetPtr($g_curlProgressCb))
+		_NetCurlSetOpt($hCurl, $CURLOPT_XFERINFODATA, 'ptr', 0)
+		_NetCurlSetOpt($hCurl, $CURLOPT_NOPROGRESS, 'long', 0)
+		_NetCurlSetOpt($hCurl, $CURLOPT_FOLLOWLOCATION, 'long', 1)
+		_NetCurlSetOpt($hCurl, $CURLOPT_MAXREDIRS, 'long', 10)
+		_NetCurlSetOpt($hCurl, $CURLOPT_NOSIGNAL, 'long', 1)
+		_NetCurlSetOpt($hCurl, $CURLOPT_CONNECTTIMEOUT, 'long', 30)
+		_NetCurlSetOpt($hCurl, $CURLOPT_LOW_SPEED_LIMIT, 'long', 1)
+		_NetCurlSetOpt($hCurl, $CURLOPT_LOW_SPEED_TIME, 'long', 60)
+		_NetCurlSetOpt($hCurl, $CURLOPT_SSL_VERIFYPEER, 'long', 1)
+		_NetCurlSetOpt($hCurl, $CURLOPT_SSL_VERIFYHOST, 'long', 2)
+		_NetCurlSetOpt($hCurl, $CURLOPT_PROTOCOLS_STR, 'str', 'http,https')
+		_NetCurlSetOpt($hCurl, $CURLOPT_REDIR_PROTOCOLS_STR, 'str', 'http,https')
+		; identity keeps the byte counters equal to Content-Length.
+		_NetCurlSetOpt($hCurl, $CURLOPT_ACCEPT_ENCODING, 'str', 'identity')
 
-	; Drive the transfer with the multi interface so the caller's window keeps
-	; pumping messages (and Cancel works) even while connecting or waiting.
-	$multi = DllCall($g_curlDll, 'ptr', 'curl_multi_init')
-	If @error Or Not IsArray($multi) Or $multi[0] = 0 Then
+		If $resumed Then
+			; Continue from the bytes already on disk. An explicit open-ended
+			; Range header ("bytes=$resumeFrom-") is used instead of
+			; CURLOPT_RESUME_FROM_LARGE: the segmented path already proves this
+			; works with the embedded libcurl, and it makes the request identical
+			; to what curl -r sends. The progress counters start at the resume
+			; offset so the displayed percentage stays continuous.
+			_NetCurlSetOpt($hCurl, $CURLOPT_RANGE, 'str', $resumeFrom & '-')
+			$g_curlResumeOffset = $resumeFrom
+			LogW('Resuming single-connection download from byte ' & $resumeFrom)
+		EndIf
+
+		If $headers <> '' Then
+			$lines = StringSplit($headers, @CRLF, 1)
+			For $i = 1 To $lines[0]
+				If StringStripWS($lines[$i], 3) = '' Then ContinueLoop
+				$a = DllCall($g_curlDll, 'ptr', 'curl_slist_append', 'ptr', $slist, 'str', $lines[$i])
+				If IsArray($a) Then $slist = $a[0]
+			Next
+			If $slist <> 0 Then _NetCurlSetOpt($hCurl, $CURLOPT_HTTPHEADER, 'ptr', $slist)
+		EndIf
+
+		$proxy = _NetProxyConfig()
+		If $proxy[0] <> '' Then
+			_NetCurlSetOpt($hCurl, $CURLOPT_PROXY, 'str', $proxy[0])
+			If $proxy[1] <> '' Then _NetCurlSetOpt($hCurl, $CURLOPT_NOPROXY, 'str', $proxy[1])
+			$proxyText = $proxy[0] & ' (scope=' & $g_netScope & ')'
+		Else
+			$proxyText = 'none (direct connection, scope=' & $g_netScope & ')'
+		EndIf
+		LogW('Using proxy: ' & $proxyText)
+
+		$g_curlProgressFunc = $callback
+		$g_curlFallbackTotal = $fallbackTotal
+		$g_curlTotal = $fallbackTotal
+
+		; Drive the transfer with the multi interface so the caller's window keeps
+		; pumping messages (and Cancel works) even while connecting or waiting.
+		$multi = DllCall($g_curlDll, 'ptr', 'curl_multi_init')
+		If @error Or Not IsArray($multi) Or $multi[0] = 0 Then
+			If $slist <> 0 Then DllCall($g_curlDll, 'none', 'curl_slist_free_all', 'ptr', $slist)
+			DllCall($g_curlDll, 'none', 'curl_easy_cleanup', 'ptr', $hCurl)
+			DllCall('kernel32.dll', 'bool', 'CloseHandle', 'ptr', $g_curlFile)
+			$g_curlFile = 0
+			$g_curlProgressFunc = ''
+			Return SetError(2, 0, False)
+		EndIf
+		$hMulti = $multi[0]
+
+		DllCall($g_curlDll, 'int', 'curl_multi_add_handle', 'ptr', $hMulti, 'ptr', $hCurl)
+
+		Local $tRunning = DllStructCreate('int')
+		Local $tQueued = DllStructCreate('int')
+		Local $pMsg = 0
+		Local $offEasy = 4
+		Local $offData = 8
+		Local $tRes = 0
+
+		If @AutoItX64 Then
+			$offEasy = 8
+			$offData = 16
+		EndIf
+
+		DllStructSetData($tRunning, 1, 1)
+		While DllStructGetData($tRunning, 1) <> 0
+			DllCall($g_curlDll, 'int', 'curl_multi_perform', 'ptr', $hMulti, 'ptr', DllStructGetPtr($tRunning))
+			If DllStructGetData($tRunning, 1) = 0 Then ExitLoop
+			DllCall($g_curlDll, 'int', 'curl_multi_poll', 'ptr', $hMulti, 'ptr', 0, 'uint', 0, 'int', 100, 'ptr', 0)
+			; Keep the GUI responsive while waiting (settings re-check, ...).
+			If $g_curlPumpGui Then _NetPumpGui()
+			If $g_netAbort Then
+				$canceled = True
+				ExitLoop
+			EndIf
+			If $g_netPause Then
+				$paused = True
+				ExitLoop
+			EndIf
+			If $g_curlProgressFunc <> '' Then
+				; Include the resume offset so the percentage stays continuous
+				; across a resume (same as the XFERINFO callback).
+				If Call($g_curlProgressFunc, $g_curlResumeOffset + $g_curlReceived, $g_curlTotal) = False Then
+					$canceled = True
+					ExitLoop
+				EndIf
+			EndIf
+		WEnd
+
+		; Read the per-handle result (CURLMsg: msg, easy_handle, union{ result }).
+		DllStructSetData($tQueued, 1, 0)
+		$a = DllCall($g_curlDll, 'ptr', 'curl_multi_info_read', 'ptr', $hMulti, 'ptr', DllStructGetPtr($tQueued))
+		If IsArray($a) Then $pMsg = $a[0]
+		If $pMsg <> 0 Then
+			$tRes = DllStructCreate('int', $pMsg + $offData)
+			$rc = DllStructGetData($tRes, 1)
+		EndIf
+
+		DllCall($g_curlDll, 'int', 'curl_multi_remove_handle', 'ptr', $hMulti, 'ptr', $hCurl)
+		DllCall($g_curlDll, 'int', 'curl_multi_cleanup', 'ptr', $hMulti)
+
+		DllStructSetData($tCode, 1, 0)
+		DllCall($g_curlDll, 'int', 'curl_easy_getinfo', 'ptr', $hCurl, 'int', $CURLINFO_RESPONSE_CODE, 'ptr', DllStructGetPtr($tCode))
+		$status = DllStructGetData($tCode, 1)
+
 		If $slist <> 0 Then DllCall($g_curlDll, 'none', 'curl_slist_free_all', 'ptr', $slist)
 		DllCall($g_curlDll, 'none', 'curl_easy_cleanup', 'ptr', $hCurl)
 		DllCall('kernel32.dll', 'bool', 'CloseHandle', 'ptr', $g_curlFile)
 		$g_curlFile = 0
 		$g_curlProgressFunc = ''
-		Return SetError(2, 0, False)
-	EndIf
-	$hMulti = $multi[0]
+		$g_curlResumeOffset = 0
 
-	DllCall($g_curlDll, 'int', 'curl_multi_add_handle', 'ptr', $hMulti, 'ptr', $hCurl)
+		$g_netStatus = $status
 
-	Local $tRunning = DllStructCreate('int')
-	Local $tQueued = DllStructCreate('int')
-	Local $pMsg = 0
-	Local $offEasy = 4
-	Local $offData = 8
-	Local $tRes = 0
-
-	If @AutoItX64 Then
-		$offEasy = 8
-		$offData = 16
-	EndIf
-
-	DllStructSetData($tRunning, 1, 1)
-	While DllStructGetData($tRunning, 1) <> 0
-		DllCall($g_curlDll, 'int', 'curl_multi_perform', 'ptr', $hMulti, 'ptr', DllStructGetPtr($tRunning))
-		If DllStructGetData($tRunning, 1) = 0 Then ExitLoop
-		DllCall($g_curlDll, 'int', 'curl_multi_poll', 'ptr', $hMulti, 'ptr', 0, 'uint', 0, 'int', 100, 'ptr', 0)
-		; Keep the GUI responsive while waiting (settings re-check, ...).
-		If $g_curlPumpGui Then _NetPumpGui()
-		If $g_netAbort Then
-			$canceled = True
-			ExitLoop
+		If $paused Then Return SetError(11, $status, False)
+		If $canceled Or $rc = $CURLE_ABORTED_BY_CALLBACK Then Return SetError(9, $status, False)
+		If $rc <> 0 Then
+			$g_netLastError = DllStructGetData($tErr, 1)
+			If $g_netLastError = '' Then $g_netLastError = 'libcurl error ' & $rc
+			LogW('[ERROR] Network transfer failed: ' & $g_netLastError & ' (' & $url & ')')
+			Return SetError(2, $status, False)
 		EndIf
-		If $g_netPause Then
-			$paused = True
-			ExitLoop
+		If $status < 200 Or $status >= 300 Then Return SetError(10, $status, False)
+
+		; A resumed transfer must come back as 206 (Partial Content). A 200 means
+		; the server ignored the Range request and sent the whole file again, so
+		; the file now holds the old partial bytes followed by a full copy.
+		; Truncate it and restart the attempt from 0 (loop back, no recursion).
+		If $resumed And $status = 200 Then
+			LogW('[WARN] Server ignored the Range request (HTTP 200); restarting the download from the beginning')
+			Local $hTrunc = _NetCreateFile($file, False)
+			If @error Or $hTrunc = 0 Then Return SetError(7, 0, False)
+			DllCall('kernel32.dll', 'bool', 'CloseHandle', 'ptr', $hTrunc)
+			; Reset the per-attempt state for a fresh start.
+			$resumed = False
+			$resumeFrom = 0
+			$canceled = False
+			$paused = False
+			$rc = 0
+			$status = 0
+			$slist = 0
+			$hCurl = 0
+			$hMulti = 0
+			$multi = 0
+			$g_curlReceived = 0
+			$g_curlTotal = 0
+			$g_curlResumeOffset = 0
+			ContinueLoop
 		EndIf
-		If $g_curlProgressFunc <> '' Then
-			If Call($g_curlProgressFunc, $g_curlReceived, $g_curlTotal) = False Then
-				$canceled = True
-				ExitLoop
-			EndIf
-		EndIf
+
+		Return SetError(0, $status, True)
 	WEnd
-
-	; Read the per-handle result (CURLMsg: msg, easy_handle, union{ result }).
-	DllStructSetData($tQueued, 1, 0)
-	$a = DllCall($g_curlDll, 'ptr', 'curl_multi_info_read', 'ptr', $hMulti, 'ptr', DllStructGetPtr($tQueued))
-	If IsArray($a) Then $pMsg = $a[0]
-	If $pMsg <> 0 Then
-		$tRes = DllStructCreate('int', $pMsg + $offData)
-		$rc = DllStructGetData($tRes, 1)
-	EndIf
-
-	DllCall($g_curlDll, 'int', 'curl_multi_remove_handle', 'ptr', $hMulti, 'ptr', $hCurl)
-	DllCall($g_curlDll, 'int', 'curl_multi_cleanup', 'ptr', $hMulti)
-
-	DllStructSetData($tCode, 1, 0)
-	DllCall($g_curlDll, 'int', 'curl_easy_getinfo', 'ptr', $hCurl, 'int', $CURLINFO_RESPONSE_CODE, 'ptr', DllStructGetPtr($tCode))
-	$status = DllStructGetData($tCode, 1)
-
-	If $slist <> 0 Then DllCall($g_curlDll, 'none', 'curl_slist_free_all', 'ptr', $slist)
-	DllCall($g_curlDll, 'none', 'curl_easy_cleanup', 'ptr', $hCurl)
-	DllCall('kernel32.dll', 'bool', 'CloseHandle', 'ptr', $g_curlFile)
-	$g_curlFile = 0
-	$g_curlProgressFunc = ''
-
-	$g_netStatus = $status
-
-	If $paused Then Return SetError(11, $status, False)
-	If $canceled Or $rc = $CURLE_ABORTED_BY_CALLBACK Then Return SetError(9, $status, False)
-	If $rc <> 0 Then
-		$g_netLastError = DllStructGetData($tErr, 1)
-		If $g_netLastError = '' Then $g_netLastError = 'libcurl error ' & $rc
-		LogW('[ERROR] Network transfer failed: ' & $g_netLastError & ' (' & $url & ')')
-		Return SetError(2, $status, False)
-	EndIf
-	If $status < 200 Or $status >= 300 Then Return SetError(10, $status, False)
-	Return SetError(0, $status, True)
 EndFunc
 
 ; GET an API/JSON response. Returns the UTF-8 body, or '' with SetError on
@@ -524,9 +616,11 @@ Func NetGet($url, $headers = '')
 EndFunc
 
 ; GET a file and write it to $path. $callback($received, $total) may return
-; False to cancel. Returns True/False with SetError.
-Func NetDownload($url, $path, $callback = '', $fallbackTotal = 0)
-	Local $ok = _NetTransfer($url, 'Accept: */*', $path, $callback, $fallbackTotal)
+; False to cancel. With $resumeFrom > 0 the file already holds the first
+; $resumeFrom bytes and the download continues from there (see _NetTransfer).
+; Returns True/False with SetError.
+Func NetDownload($url, $path, $callback = '', $fallbackTotal = 0, $resumeFrom = 0)
+	Local $ok = _NetTransfer($url, 'Accept: */*', $path, $callback, $fallbackTotal, $resumeFrom)
 	Local $err = @error
 	Local $status = @extended
 
