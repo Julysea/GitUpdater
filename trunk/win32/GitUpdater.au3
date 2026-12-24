@@ -89,9 +89,8 @@ Global Const $g_contentW = $g_winW - 2 * $g_margin ; content width (496)
 Global Const $g_btnW = 120             ; main action button width
 Global Const $g_btnH = 30              ; main action button height
 Global Const $g_btnInlineH = 26        ; inline helper button height
-Global Const $g_msgBtnW = 86           ; message window button width
-Global Const $g_chkW = 170             ; checkbox label column width
-Global Const $g_chkRightX = 186        ; controls right of a checkbox start here
+Global Const $g_chkW = 140             ; checkbox label column width
+Global Const $g_chkRightX = 156        ; controls right of a checkbox start here
 Global Const $g_rowGap = 6             ; minimum gap between rows
 
 ; Settings (defaults are used on the first run and then written to the ini)
@@ -152,7 +151,6 @@ Global $g_statusCompleteValue = 0
 Global $g_statusCloseButton = 0
 Global $g_statusOpenFolderButton = 0
 Global $g_statusUpdateButton = 0
-Global $g_statusHintLabel = 0
 Global $g_didProcess = False
 Global $g_exeProbeRejected = False  ; True when the exe probe found a plain executable (download only)
 Global $g_downloadLastPercent = -1
@@ -178,7 +176,6 @@ Global $g_dlChkAccelCustom = 0
 Global $g_dlEdtAccelCustom = 0
 Global $g_dlCompleteValue = 0
 Global $g_dlDescription = 0
-Global $g_dlHintLabel = 0
 Global $g_dlOpenFolderButton = 0
 Global $g_dlUpdateButton = 0
 Global $g_dlCloseButton = 0
@@ -223,7 +220,6 @@ Global $g_tStatusExtractLabel = 'Extracting'
 Global $g_tStatusChangelogLabel = 'Release notes'
 Global $g_tUpdateCompleteLabel = 'Update complete'
 Global $g_tDownloadCompleteLabel = 'Download complete'
-Global $g_tDownloadedHintLabel = 'Downloaded. Click "Update" to install it now.'
 Global $g_tExeNotSupportedHintLabel = 'This exe is not an extractable installer (plain executable); downloaded only, not extracted.'
 Global $g_tExtractModeLabel = 'Archive handling method'
 Global $g_tExtractModeArchive = 'Archive handling'
@@ -237,8 +233,6 @@ Global $g_tDownloadProxyLabel = 'Download proxy'
 Global $g_tDownloadAccelLabel = 'Download accelerator'
 Global $g_tDownloadAccelCustomLabel = 'Custom download accelerator'
 Global $g_tCheckProxyLabel = 'Update-check proxy'
-Global $g_tWaitStartHint = 'Click "Start" to begin the download.'
-Global $g_tPausedHint = 'Paused. Change the proxy combination, then click "Start" to continue.'
 Global $g_tCheckingLabel = 'Checking for updates...'
 Global $g_tUpToDateLabel = 'You already have the latest version.'
 Global $g_tNewVersionLabel = 'A new version is available.'
@@ -478,7 +472,6 @@ Func Main()
 	If $willProcess Then
 		If $g_statusDescription <> 0 Then GUICtrlSetData($g_statusDescription, $g_tStatusExtractLabel & $g_tColon)
 		If $g_statusCompleteValue <> 0 Then GUICtrlSetData($g_statusCompleteValue, '')
-		If $g_statusHintLabel <> 0 Then GUICtrlSetState($g_statusHintLabel, $GUI_HIDE)
 		If $g_statusUpdateButton <> 0 Then GUICtrlSetState($g_statusUpdateButton, $GUI_HIDE)
 	EndIf
 

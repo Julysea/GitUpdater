@@ -144,14 +144,14 @@ EndFunc
 ;
 ; -- Layout (520x600) -------------------------------------------------------
 ;  12  12  message edit (496x532)
-; 422 558  close button (86x30, bottom right)
+; 388 558  close button (120x30, bottom right)
 ; ---------------------------------------------------------------------------
 Func ShowLinkMessage($title, $msg)
 	Local $form = GUICreate($title, $g_winW, $g_winH)
 	_ApplyWindowFont($form)
 	_ApplyWindowIcon($form)
 	Local $edit = GUICtrlCreateEdit(StringRegExpReplace($msg, "\r?\n", @CRLF), $g_margin, $g_margin, $g_contentW, 532, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_AUTOHSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_HSCROLL, $WS_VSCROLL))
-	Local $btnClose = GUICtrlCreateButton($g_tCloseButton, $g_winW - $g_margin - $g_msgBtnW, $g_winH - $g_margin - $g_btnH, $g_msgBtnW, $g_btnH, $WS_GROUP)
+	Local $btnClose = GUICtrlCreateButton($g_tCloseButton, $g_winW - $g_margin - $g_btnW, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
 	Local $message = 0
 
 	GUICtrlSetTip($btnClose, T('Close this window', '关闭本窗口'))
@@ -188,15 +188,15 @@ EndFunc
 ;  12 196  delete-archive checkbox (496x22)
 ;  12 222  strip-root checkbox (496x22)
 ;  12 248  auto-update checkbox (496x22)
-;  12 280  extract checkbox (170x22) + mode drop-down (186, 278, 190x24)
+;  12 280  extract checkbox (140x22) + mode drop-down (156, 278, 190x24)
 ;  12 312  extract path label (496x20)
 ;  12 336  extract path input (496x26)
-;  12 374  check-proxy checkbox (170x22) + protocol hint (186, 376, 322x20, grey)
+;  12 374  check-proxy checkbox (140x22) + protocol hint (156, 376, 352x20, grey)
 ;  12 406  proxy address label (496x20)
 ;  12 430  proxy address input (496x26)
 ;  12 558  help button (120x30)
-; 294 558  cancel button (120x30)
-; 422 558  ok button (86x30, right edge)
+; 262 558  cancel button (120x30)
+; 388 558  ok button (120x30, right edge)
 ; ---------------------------------------------------------------------------
 Func ShowSettings($mode = 'initial')
 	Local $form = GUICreate(T('GitUpdater Settings', 'GitUpdater 设置'), $g_winW, $g_winH)
@@ -212,7 +212,7 @@ Func ShowSettings($mode = 'initial')
 	Local $chkDelete = GUICtrlCreateCheckbox(T('Delete the archive after extraction', '解压后删除压缩包'), $g_margin, 196, $g_contentW, 22)
 	Local $chkStrip = GUICtrlCreateCheckbox(T('Strip a single root folder', '自动去掉单层根目录'), $g_margin, 222, $g_contentW, 22)
 	Local $chkAuto = GUICtrlCreateCheckbox(T('Update automatically after download', '下载完成后自动更新'), $g_margin, 248, $g_contentW, 22)
-	; Extract mode row: checkbox (170 column) + drop-down from x=186. The
+	; Extract mode row: checkbox (140 column) + drop-down from x=156. The
 	; checkbox text is its own label (clicking it toggles the box); the
 	; drop-down is selection-only ($CBS_DROPDOWNLIST).
 	Local $chkExe = GUICtrlCreateCheckbox($g_tExtractModeLabel, $g_margin, 280, $g_chkW, 22)
@@ -224,11 +224,11 @@ Func ShowSettings($mode = 'initial')
 	; connectivity matters. Download proxy/accelerator settings live in the
 	; download window (they are only needed at download time).
 	Local $chkProxy = GUICtrlCreateCheckbox($g_tCheckProxyLabel, $g_margin, 374, $g_chkW, 22)
-	Local $hintProxy = GUICtrlCreateLabel(T('Protocol: http:// or socks5://', '协议：http:// 或 socks5://'), $g_chkRightX, 376, 322, 20)
+	Local $hintProxy = GUICtrlCreateLabel(T('Protocol: http:// or socks5://', '协议：http:// 或 socks5://'), $g_chkRightX, 376, 352, 20)
 	Local $lblProxyAddr = GUICtrlCreateLabel(T('Proxy address', '代理地址') & $g_tColon, $g_margin, 406, $g_contentW, 20)
 	Local $edtProxy = GUICtrlCreateInput($g_checkProxyServer, $g_margin, 430, $g_contentW, 26)
-	Local $btnOk = GUICtrlCreateButton($g_tOKButton, $g_winW - $g_margin - $g_msgBtnW, $g_winH - $g_margin - $g_btnH, $g_msgBtnW, $g_btnH, $WS_GROUP)
-	Local $btnCancel = GUICtrlCreateButton($g_tCancelButton, $g_winW - $g_margin - $g_btnW - 6 - $g_btnW, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
+	Local $btnOk = GUICtrlCreateButton($g_tOKButton, $g_winW - $g_margin - $g_btnW, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
+	Local $btnCancel = GUICtrlCreateButton($g_tCancelButton, $g_winW - $g_margin - 2 * $g_btnW - 6, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
 	Local $btnHelp = GUICtrlCreateButton($g_tHelpButton, $g_margin, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
 	Local $msg = 0
 	; Tracks the mode currently shown in the dropdown. 'none' (checkbox off)
@@ -493,7 +493,7 @@ Func ShowCheckResult($state)
 			GUICtrlSetData($g_checkVersionCtrl, T('Latest version', '最新版本') & $g_tColon & $g_checkVersionLabel)
 			GUICtrlSetState($g_checkVersionCtrl, $GUI_SHOW)
 			GUICtrlSetColor($g_checkStatusLabel, 0x666666)
-			GUICtrlSetData($g_checkStatusLabel, _CheckStatusHint(T('Repository or asset changed? Redefine the configuration.', '仓库或资源文件有变化？可以重新定义配置。')))
+			GUICtrlSetData($g_checkStatusLabel, _CheckStatusHint(T('Repository or asset changed? Redefine the configuration.', '仓库或资源文件有变化？可以修改配置。')))
 			GUICtrlSetState($g_checkStatusLabel, $GUI_SHOW)
 			GUICtrlSetState($g_checkCloseButton, $GUI_SHOW)
 			GUICtrlSetState($g_checkCloseButton, $GUI_FOCUS)
@@ -717,8 +717,8 @@ EndFunc
 ;  12 532  marquee progress (496x18, conditional)
 ;  12 558  settings button (120x30, conditional)
 ; 138 558  retry button (120x30, conditional)
-; 294 558  no button (120x30, conditional)
-; 422 558  yes / close button (86x30, conditional)
+; 262 558  no button (120x30, conditional)
+; 388 558  yes / close button (120x30, conditional)
 ; ---------------------------------------------------------------------------
 Func ShowCheck($checkFunc)
 	Local $msg = 0
@@ -745,11 +745,11 @@ Func ShowCheck($checkFunc)
 	; controls still resolve their mnemonic, so a shared letter would trigger
 	; the wrong button in the other states.
 	$g_checkRetryButton = GUICtrlCreateButton(T('&Retry', '重试(&R)'), 138, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
-	$g_checkYesButton = GUICtrlCreateButton($g_tYesButton, $g_winW - $g_margin - $g_msgBtnW, $g_winH - $g_margin - $g_btnH, $g_msgBtnW, $g_btnH, $WS_GROUP)
-	$g_checkNoButton = GUICtrlCreateButton($g_tNoButton, 294, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
-	$g_checkCloseButton = GUICtrlCreateButton($g_tCloseButton, $g_winW - $g_margin - $g_msgBtnW, $g_winH - $g_margin - $g_btnH, $g_msgBtnW, $g_btnH, $WS_GROUP)
+	$g_checkYesButton = GUICtrlCreateButton($g_tYesButton, $g_winW - $g_margin - $g_btnW, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
+	$g_checkNoButton = GUICtrlCreateButton($g_tNoButton, $g_winW - $g_margin - 2 * $g_btnW - 6, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
+	$g_checkCloseButton = GUICtrlCreateButton($g_tCloseButton, $g_winW - $g_margin - $g_btnW, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
 
-	GUICtrlSetTip($g_checkSettingsButton, T('Redefine the configuration, then check for updates again', '重新定义配置，然后重新检查更新'))
+	GUICtrlSetTip($g_checkSettingsButton, T('Redefine the configuration, then check for updates again', '修改配置，然后重新检查更新'))
 	GUICtrlSetTip($g_checkRetryButton, T('Check the repository again with the current configuration', '用当前配置重新检查仓库'))
 	GUICtrlSetTip($g_checkYesButton, T('Start the update', '开始更新'))
 	GUICtrlSetTip($g_checkNoButton, T('Do not update', '不更新'))
@@ -832,8 +832,8 @@ EndFunc
 ;  12 244  available files label (496x20)
 ;  12 268  file list (496x274)
 ;  12 558  settings button (120x30)
-; 294 558  cancel button (120x30)
-; 422 558  download button (86x30, right edge)
+; 262 558  cancel button (120x30)
+; 388 558  download button (120x30, right edge)
 ; ---------------------------------------------------------------------------
 Func ConfirmAsset($configured, $resolved, $matched, $score, $version, $notes, $assets, ByRef $picked)
 	Local $form = GUICreate($g_appName & ' - ' & GetSoftwareName($g_softwareUrl), $g_winW, $g_winH)
@@ -860,8 +860,8 @@ Func ConfirmAsset($configured, $resolved, $matched, $score, $version, $notes, $a
 	Local $lblFiles = GUICtrlCreateLabel(T('Available files', '可用文件') & $g_tColon, $g_margin, 244, $g_contentW, 20)
 	Local $listFiles = GUICtrlCreateList('', $g_margin, 268, $g_contentW, 274)
 	Local $btnSettings = GUICtrlCreateButton($g_tSettingsButton, $g_margin, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
-	Local $btnDownload = GUICtrlCreateButton($g_tDownloadButton, $g_winW - $g_margin - $g_msgBtnW, $g_winH - $g_margin - $g_btnH, $g_msgBtnW, $g_btnH, $WS_GROUP)
-	Local $btnCancel = GUICtrlCreateButton($g_tCancelButton, $g_winW - $g_margin - $g_btnW - 6 - $g_btnW, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
+	Local $btnDownload = GUICtrlCreateButton($g_tDownloadButton, $g_winW - $g_margin - $g_btnW, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
+	Local $btnCancel = GUICtrlCreateButton($g_tCancelButton, $g_winW - $g_margin - 2 * $g_btnW - 6, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
 	Local $msg = 0
 	Local $i = 0
 
@@ -957,8 +957,8 @@ EndFunc
 ;  12 140  available files label (496x20)
 ;  12 164  file list (496x378)
 ;  12 558  settings button (120x30)
-; 294 558  cancel button (120x30)
-; 422 558  download button (86x30, right edge)
+; 262 558  cancel button (120x30)
+; 388 558  download button (120x30, right edge)
 ; ---------------------------------------------------------------------------
 Func PickAssetFromList($configured, $resolved, $version, $assets, ByRef $picked)
 	Local $form = GUICreate($g_appName & ' - ' & GetSoftwareName($g_softwareUrl), $g_winW, $g_winH)
@@ -972,8 +972,8 @@ Func PickAssetFromList($configured, $resolved, $version, $assets, ByRef $picked)
 	Local $lblFiles = GUICtrlCreateLabel(T('Available files', '可用文件') & $g_tColon, $g_margin, 140, $g_contentW, 20)
 	Local $listFiles = GUICtrlCreateList('', $g_margin, 164, $g_contentW, 378)
 	Local $btnSettings = GUICtrlCreateButton($g_tSettingsButton, $g_margin, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
-	Local $btnDownload = GUICtrlCreateButton($g_tDownloadButton, $g_winW - $g_margin - $g_msgBtnW, $g_winH - $g_margin - $g_btnH, $g_msgBtnW, $g_btnH, $WS_GROUP)
-	Local $btnCancel = GUICtrlCreateButton($g_tCancelButton, $g_winW - $g_margin - $g_btnW - 6 - $g_btnW, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
+	Local $btnDownload = GUICtrlCreateButton($g_tDownloadButton, $g_winW - $g_margin - $g_btnW, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
+	Local $btnCancel = GUICtrlCreateButton($g_tCancelButton, $g_winW - $g_margin - 2 * $g_btnW - 6, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
 	Local $msg = 0
 	Local $i = 0
 

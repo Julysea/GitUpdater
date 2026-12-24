@@ -70,8 +70,7 @@ Func DownloadProgress($received, $total)
 		; Window closed during the download: show "pausing", then stop and
 		; exit (the caller checks $g_dlCloseRequested after the transfer).
 		LogW('Download window closed during transfer; pausing and exiting')
-		GUICtrlSetData($g_dlHintLabel, $g_tPausingLabel)
-		GUICtrlSetState($g_dlHintLabel, $GUI_SHOW)
+		GUICtrlSetData($g_dlCompleteValue, $g_tPausingLabel)
 		$g_dlPauseRequested = True
 		$g_dlCloseRequested = True
 		$g_netPause = True
@@ -183,18 +182,17 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody, $releaseId = '', $
 	;  12  12  description + version (label 110x20, value 128, 12, 380x20)
 	;  12  36  file label (496x20)
 	;  12  60  repository link row (20)
-	;  12  92  download proxy checkbox (170x22) + address input (186, 90, 322x26)
-	;  12 126  accelerator checkbox (170x22) + drop-down (186, 124, 190x24)
-	;           + site link (396, 128, 112x20)
-	;  12 160  custom accelerator checkbox (170x22) + input (186, 158, 322x26)
+	;  12  92  download proxy checkbox (140x22) + address input (156, 90, 352x26)
+	;  12 126  accelerator checkbox (140x22) + drop-down (156, 124, 190x24)
+	;           + site link (352, 128, 156x20)
+	;  12 160  custom accelerator checkbox (140x22) + input (156, 158, 352x26)
 	;  12 192  progress label (110x20) + progress value (128, 192, 380x20)
 	;  12 220  changelog label (496x20)
-	;  12 244  changelog edit (496x246)
-	;  12 498  hint label (496x40, status blue)
+	;  12 244  changelog edit (496x294)
 	;  12 558  redefine button (120x30)
 	; 138 558  open folder button (120x30, hidden)
-	; 294 558  update button (120x30, hidden)
-	; 422 558  start/pause or close button (86x30, right edge)
+	; 262 558  update button (120x30, hidden)
+	; 388 558  start/pause or close button (120x30, right edge)
 	; --------------------------------------------------------------------------
 	$g_dlForm = GUICreate($g_tStatusFormTitle & ' - ' & GetSoftwareName($g_softwareUrl), $g_winW, $g_winH)
 	_ApplyWindowFont($g_dlForm)
@@ -209,13 +207,13 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody, $releaseId = '', $
 
 	; Download proxy row: checkbox (170 column) + address input from x=186.
 	$g_dlChkProxy = GUICtrlCreateCheckbox($g_tDownloadProxyLabel, $g_margin, 92, $g_chkW, 22)
-	$g_dlEdtProxy = GUICtrlCreateInput($g_dlProxyServer, $g_chkRightX, 90, 322, 26)
+	$g_dlEdtProxy = GUICtrlCreateInput($g_dlProxyServer, $g_chkRightX, 90, 352, 26)
 	GUICtrlSetTip($g_dlChkProxy, T('Use a proxy for the download. The download needs both connectivity and speed.', '下载使用的网络代理。下载既要通，也要速度快。'))
 	GUICtrlSetTip($g_dlEdtProxy, T('Proxy address. HTTP: http://127.0.0.1:7890 - SOCKS5: socks5://127.0.0.1:1080', '代理地址。HTTP：http://127.0.0.1:7890；SOCKS5：socks5://127.0.0.1:1080'))
 
 	; Download accelerator row: checkbox + drop-down + site link (same line).
 	$g_dlChkAccel = GUICtrlCreateCheckbox($g_tDownloadAccelLabel, $g_margin, 126, $g_chkW, 22)
-	Local $lblAccelSite = GUICtrlCreateLabel($ACCEL_SITE, 396, 128, 112, 20, $SS_NOTIFY)
+	Local $lblAccelSite = GUICtrlCreateLabel($ACCEL_SITE, 352, 128, 156, 20, $SS_NOTIFY)
 	GUICtrlSetColor($lblAccelSite, $g_linkColor)
 	; Same font family and size as the window font, underline only (UI_SPEC 1).
 	GUICtrlSetFont($lblAccelSite, $g_fontSize, $g_fontWeight, $g_linkUnderline)
@@ -232,7 +230,7 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody, $releaseId = '', $
 
 	; Custom accelerator row: checkbox + input (same line).
 	$g_dlChkAccelCustom = GUICtrlCreateCheckbox($g_tDownloadAccelCustomLabel, $g_margin, 160, $g_chkW, 22)
-	$g_dlEdtAccelCustom = GUICtrlCreateInput($g_dlAccelCustom, $g_chkRightX, 158, 322, 26)
+	$g_dlEdtAccelCustom = GUICtrlCreateInput($g_dlAccelCustom, $g_chkRightX, 158, 352, 26)
 	GUICtrlSetTip($g_dlChkAccelCustom, T('Use your own accelerator address (tried first when the built-in option is also ticked).', '使用自己的加速代理地址（若同时勾选内置加速，则优先尝试）。'))
 	GUICtrlSetTip($g_dlEdtAccelCustom, T('Custom accelerator address, e.g. https://gh.example.com/', '自定义加速代理地址，例如 https://gh.example.com/'))
 
@@ -243,25 +241,22 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody, $releaseId = '', $
 	; Changelog.
 	$changelogLabel = GUICtrlCreateLabel($g_tStatusChangelogLabel & $g_tColon, $g_margin, 220, $g_contentW, 20)
 	; The changelog stays plain text: addresses inside it are not clickable.
-	$changelogEdit = GUICtrlCreateEdit($changelogText, $g_margin, 244, $g_contentW, 246, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_AUTOHSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_HSCROLL, $WS_VSCROLL))
+	$changelogEdit = GUICtrlCreateEdit($changelogText, $g_margin, 244, $g_contentW, 294, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_AUTOHSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_HSCROLL, $WS_VSCROLL))
 
-	; Hint + buttons.
-	$g_dlHintLabel = GUICtrlCreateLabel('', $g_margin, 498, $g_contentW, 40)
-	GUICtrlSetColor($g_dlHintLabel, 0x0000AA)
+	; Buttons (all $g_btnW wide, right edge aligned to the content area).
 	$g_dlOpenFolderButton = GUICtrlCreateButton($g_tOpenFolderButton, 138, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
-	$g_statusUpdateButton = GUICtrlCreateButton($g_tUpdateButton, 294, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
+	$g_statusUpdateButton = GUICtrlCreateButton($g_tUpdateButton, 262, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
 	$g_dlRedefineButton = GUICtrlCreateButton($g_tSettingsButton, $g_margin, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
-	$g_dlStartButton = GUICtrlCreateButton($g_tStartButton, $g_winW - $g_margin - $g_msgBtnW, $g_winH - $g_margin - $g_btnH, $g_msgBtnW, $g_btnH, $WS_GROUP)
-	$g_dlCloseButton = GUICtrlCreateButton($g_tCloseButton, $g_winW - $g_margin - $g_msgBtnW, $g_winH - $g_margin - $g_btnH, $g_msgBtnW, $g_btnH, $WS_GROUP)
+	$g_dlStartButton = GUICtrlCreateButton($g_tStartButton, $g_winW - $g_margin - $g_btnW, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
+	$g_dlCloseButton = GUICtrlCreateButton($g_tCloseButton, $g_winW - $g_margin - $g_btnW, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
 	GUICtrlSetTip($g_dlOpenFolderButton, T('Open the folder', '打开文件夹'))
 	GUICtrlSetTip($g_statusUpdateButton, T('Extract the downloaded archive into the install folder', '把下载的压缩包解压安装到程序目录'))
-	GUICtrlSetTip($g_dlRedefineButton, T('Redefine the configuration (repository URL / asset file)', '重新定义配置（仓库地址 / 资源文件）'))
+	GUICtrlSetTip($g_dlRedefineButton, T('Redefine the configuration (repository URL / asset file)', '修改配置（仓库地址 / 资源文件）'))
 	GUICtrlSetTip($g_dlStartButton, T('Start the download. While running it becomes Pause.', '开始下载。下载中变为"暂停"。'))
 	GUICtrlSetTip($g_dlCloseButton, T('Close the window', '关闭窗口'))
 	GUICtrlSetState($g_dlOpenFolderButton, $GUI_HIDE)
 	GUICtrlSetState($g_statusUpdateButton, $GUI_HIDE)
 	GUICtrlSetState($g_dlCloseButton, $GUI_HIDE)
-	GUICtrlSetState($g_dlHintLabel, $GUI_HIDE)
 
 	; Restore the saved proxy combination into the controls.
 	If $g_dlProxyEnabled = 'yes' Then
@@ -329,11 +324,6 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody, $releaseId = '', $
 		Else
 			GUICtrlSetData($g_dlCompleteValue, $g_tPausedLabel)
 		EndIf
-		GUICtrlSetData($g_dlHintLabel, $g_tPausedHint)
-		GUICtrlSetState($g_dlHintLabel, $GUI_SHOW)
-	Else
-		GUICtrlSetData($g_dlHintLabel, $g_tWaitStartHint)
-		GUICtrlSetState($g_dlHintLabel, $GUI_SHOW)
 	EndIf
 
 	; Reset the one-shot flag after using it to display the initial progress.
@@ -378,8 +368,6 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody, $releaseId = '', $
 					$g_dlPauseRequested = False
 					$g_dlCloseRequested = False
 					GUICtrlSetData($g_dlStartButton, $g_tPauseButton)
-					GUICtrlSetData($g_dlHintLabel, '')
-					GUICtrlSetState($g_dlHintLabel, $GUI_HIDE)
 					GUICtrlSetData($g_dlDescription, $g_tStatusDownloadLabel & $g_tColon)
 					; Fresh start: clear the progress display (blank until the
 					; first progress callback); keep current progress when
@@ -408,8 +396,6 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody, $releaseId = '', $
 						_DlLockSettings(False)
 						GUICtrlSetState($g_dlRedefineButton, $GUI_ENABLE)
 						GUICtrlSetData($g_dlStartButton, $g_tStartButton)
-						GUICtrlSetData($g_dlHintLabel, $g_tPausedHint)
-						GUICtrlSetState($g_dlHintLabel, $GUI_SHOW)
 						; Keep the current percentage visible (don't replace with "已暂停")
 						ContinueLoop
 					EndIf
@@ -437,7 +423,6 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody, $releaseId = '', $
 					$g_statusCompleteValue = $g_dlCompleteValue
 					$g_statusCloseButton = $g_dlStartButton
 					$g_statusOpenFolderButton = $g_dlOpenFolderButton
-					$g_statusHintLabel = $g_dlHintLabel
 					GUICtrlSetData($g_dlDescription, $g_tStatusDownloadLabel & $g_tColon)
 					GUICtrlSetData($g_dlCompleteValue, '100 %')
 					GUICtrlSetState($g_dlOpenFolderButton, $GUI_SHOW)
@@ -748,13 +733,11 @@ EndFunc
 ; hint plus an Update button. The button click is handled by the caller's
 ; message loop (WaitForStatusUpdate). Returns when the window closes.
 Func ShowDownloadedPrompt()
-	If $g_statusHintLabel = 0 Or $g_statusUpdateButton = 0 Then Return
+	If $g_statusUpdateButton = 0 Then Return
 	GUICtrlSetData($g_statusDescription, $g_tDownloadCompleteLabel & $g_tColon)
 	GUICtrlSetData($g_statusCompleteValue, '100 %')
-	GUICtrlSetData($g_statusHintLabel, $g_tDownloadedHintLabel)
 	GUICtrlSetData($g_statusCloseButton, $g_tCloseButton)
 	GUICtrlSetState($g_statusOpenFolderButton, $GUI_HIDE)
-	GUICtrlSetState($g_statusHintLabel, $GUI_SHOW)
 	GUICtrlSetState($g_statusUpdateButton, $GUI_SHOW)
 	GUICtrlSetState($g_statusUpdateButton, $GUI_FOCUS)
 	WinActivate($g_statusForm)
