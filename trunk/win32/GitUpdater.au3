@@ -37,6 +37,7 @@
 ;   include\assets.au3     release asset name matching
 ;   include\download.au3   asset download and progress window
 ;   include\archive.au3    archive extraction and file installation
+;   include\extractor.au3  extraction worker (child process entry point)
 ;   include\ui.au3         settings, confirmation and status windows
 ;
 ; All modules are included once; functions are global in AutoIt, so the
@@ -67,6 +68,7 @@
 #include "include\assets.au3"
 #include "include\download.au3"
 #include "include\archive.au3"
+#include "include\extractor.au3"
 #include "include\ui.au3"
 
 Global $g_workingDir = @ScriptDir & '\'
@@ -217,6 +219,7 @@ Global $g_tStatusDownloadLabel = 'Downloading'
 Global $g_tStatusCompleteLabel = 'Complete'
 Global $g_tResumingLabel = 'Resuming download...'
 Global $g_tStatusExtractLabel = 'Extracting'
+Global $g_tUpdatingLabel = 'Updating...'
 Global $g_tStatusChangelogLabel = 'Release notes'
 Global $g_tUpdateCompleteLabel = 'Update complete'
 Global $g_tDownloadCompleteLabel = 'Download complete'
@@ -256,6 +259,14 @@ Func ExtractHelpFile($lang)
 EndFunc
 
 Func Main()
+	; Child process entry point: extract the downloaded archive and exit.
+	; Started by RunProcessDownload (archive.au3) so the status window of the
+	; main process keeps responding while the extraction runs.
+	If StringInStr($CmdLineRaw, '--extract-worker') > 0 Then
+		RunExtractWorker()
+		Exit
+	EndIf
+
 	Local $firstRun = Not FileExists($g_iniFile)
 	Local $settingsOnly = StringInStr($CmdLineRaw, '--settings') > 0
 	Local $json = ''
@@ -471,13 +482,15 @@ Func Main()
 
 	If $willProcess Then
 		If $g_statusDescription <> 0 Then GUICtrlSetData($g_statusDescription, $g_tStatusExtractLabel & $g_tColon)
-		If $g_statusCompleteValue <> 0 Then GUICtrlSetData($g_statusCompleteValue, '')
+		If $g_statusCompleteValue <> 0 Then GUICtrlSetData($g_statusCompleteValue, $g_tUpdatingLabel)
 		If $g_statusUpdateButton <> 0 Then GUICtrlSetState($g_statusUpdateButton, $GUI_HIDE)
 	EndIf
 
 	; The version directory cleanup matches on the bare version, so pass the
 	; effective version, not the display label ("tag (version)").
-	If Not ProcessDownload($g_downloadFile, $g_installPath, $effectiveVersion) Then
+	; The extraction runs in a child process (RunProcessDownload) so the
+	; status window keeps responding while it runs.
+	If Not RunProcessDownload($g_downloadFile, $g_installPath, $effectiveVersion) Then
 		FatalError(T('Could not process the downloaded file:', '无法处理下载的文件：') & @CRLF & $g_downloadFile)
 		GUIDelete($g_statusForm)
 		_ClearLinkRegistry()

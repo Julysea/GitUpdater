@@ -363,6 +363,11 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody, $releaseId = '', $
 					; Lock the settings while running.
 					_DlLockSettings(True)
 					GUICtrlSetState($g_dlRedefineButton, $GUI_DISABLE)
+					; Remember the state before switching to 'running': the
+					; progress display is only cleared on a fresh start, so a
+					; resume keeps showing the saved percentage until the
+					; first progress callback arrives.
+					Local $prevState = $state
 					$state = 'running'
 					$g_dlState = 'running'
 					$g_dlPauseRequested = False
@@ -372,7 +377,7 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody, $releaseId = '', $
 					; Fresh start: clear the progress display (blank until the
 					; first progress callback); keep current progress when
 					; resuming from pause.
-					If $state <> 'paused' Then GUICtrlSetData($g_dlCompleteValue, '')
+					If $prevState <> 'paused' Then GUICtrlSetData($g_dlCompleteValue, '')
 
 					; Run the download (probe + retry loop with pause support).
 					; ByRef outputs: $useSegmented, $segResume, $downloadError,

@@ -3,6 +3,7 @@
 ; Archive extraction and installation
 ; ---------------------------------------------------------------------------
 #include <File.au3>
+#include <ProgressConstants.au3>
 
 Func GetArchiveKind($fileName)
 	Local $s = StringLower($fileName)
@@ -429,6 +430,87 @@ Func ProcessDownload($archive, $destDir, $newTag)
 	DirRemove($tmpDir, 1)
 	$g_didProcess = True
 	Return True
+EndFunc
+
+; Run ProcessDownload in a child process so the status window keeps
+; responding while a large archive is extracted and copied (the old
+; synchronous call blocked the GUI thread and Windows marked the window
+; "not responding"). The child writes its result to a result file; this
+; function pumps the window's messages until the child exits, then restores
+; the result globals ($g_didProcess / $g_exeProbeRejected) for the caller.
+;
+; Closing the window during the extraction hides it and exits the main
+; process; the child keeps extracting and installing, so the update is not
+; interrupted.
+; Returns True on success (same meaning as ProcessDownload).
+Func RunProcessDownload($archive, $destDir, $newTag)
+	Local $resultFile = $destDir & '.gitupdater_result.ini'
+	Local $msg = 0
+	Local $closed = False
+	Local $ok = False
+
+	; The child loads the settings itself (same ini as the parent).
+	; In a compiled exe @AutoItExe and @ScriptFullPath are the same file and
+	; the exe does not take a script-path argument, so the path is passed
+	; once; only in script mode (AutoIt3.exe) the script path is needed.
+	Local $cmd = '"' & @AutoItExe & '"'
+	If @AutoItExe <> @ScriptFullPath Then $cmd &= ' "' & @ScriptFullPath & '"'
+	$cmd &= ' --extract-worker "' & $archive & '" "' & $destDir & '" "' & $newTag & '" "' & $resultFile & '"'
+	LogW('Starting extract worker: ' & $cmd)
+	Local $pid = Run($cmd, '', @SW_HIDE)
+	If $pid = 0 Then
+		LogW('[ERROR] Could not start the extract worker; falling back to in-process extraction')
+		Return ProcessDownload($archive, $destDir, $newTag)
+	EndIf
+
+	; Marquee progress bar while the worker runs (UI_SPEC 8: long operations
+	; must pump messages). The control is created here and destroyed before
+	; returning, so the window layout is unchanged afterwards.
+	Local $progress = 0
+	If $g_statusForm <> 0 Then
+		$progress = GUICtrlCreateProgress($g_margin, 220, $g_contentW, 18, $PBS_MARQUEE)
+		GUICtrlSendMsg($progress, $PBM_SETMARQUEE, 1, 30)
+	EndIf
+
+	; Pump the window's messages until the worker exits. The Close button and
+	; the window's X hide the window and exit the main process; the child
+	; keeps running (its exit is not waited for any more).
+	While ProcessExists($pid)
+		$msg = GUIGetMsg()
+		If $msg <> 0 Then
+			If _HandleLinkClick($msg) Then ContinueLoop
+			If $msg = $GUI_EVENT_CLOSE Or $msg = $g_statusCloseButton Then
+				LogW('Window closed during extraction; the worker keeps running')
+				$closed = True
+				ExitLoop
+			EndIf
+			If $msg = $g_statusOpenFolderButton Then
+				LogW('Opening install folder: ' & $g_installPath)
+				ShellExecute($g_installPath)
+			EndIf
+		EndIf
+		Sleep(50)
+	WEnd
+
+	If $progress <> 0 Then
+		GUICtrlSendMsg($progress, $PBM_SETMARQUEE, 0, 0)
+		GUICtrlDelete($progress)
+	EndIf
+
+	If $closed Then okExit()
+
+	; Read the worker's result. A missing result file means the worker died
+	; unexpectedly; treat it as a failure (the caller shows the error).
+	If Not FileExists($resultFile) Then
+		LogW('[ERROR] Extract worker produced no result file')
+		Return False
+	EndIf
+	$ok = (IniRead($resultFile, 'Result', 'Success', '0') = '1')
+	$g_didProcess = (IniRead($resultFile, 'Result', 'DidProcess', '0') = '1')
+	$g_exeProbeRejected = (IniRead($resultFile, 'Result', 'ProbeRejected', '0') = '1')
+	FileDelete($resultFile)
+	LogW('Extract worker finished: Success=' & $ok & ', DidProcess=' & $g_didProcess & ', ProbeRejected=' & $g_exeProbeRejected)
+	Return $ok
 EndFunc
 
 ; Find the directory at the given path (case-insensitive) inside $dir.
