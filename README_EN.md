@@ -17,7 +17,7 @@ It reads the latest release from the release host, downloads the specified relea
 * Compares only the latest tag string: skips if the same, updates if different; no rc/beta semantic version comparison
 * The window is shown before anything is checked: the configuration check and the release lookup run while it is visible, and both the progress text (checking the configuration / install folder / latest release...) and the final result are displayed in it
 * Displayed addresses are clickable (the repository URL in the check window, and links in error details) and open in the default browser; prefixes such as "Repository:" are not part of the clickable area; links inside the release notes are plain text and not clickable
-* Shows "Already up to date" in the same check window when no update is needed, with a "Settings" button and a "Close" button
+* Shows "Already up to date" in the same check window when no update is needed, with a "Settings" button, a "Reset update" button and a "Close" button; "Reset update" deletes the last-update records and checks again, so the latest release can be downloaded again
 * A failed check shows the reason in the same window, with a "Retry" button to check again and "Settings" to fix the configuration
 * The check stops after 10 seconds at most: a timeout is shown with its reason and a Retry button; while checking, "Close" or the window's X stops the check and exits immediately
 * The settings window has only two buttons, "Ok" and "Cancel": "Ok" saves and returns to the previous window; "Cancel" or closing the window discards changes and returns to the previous window. On first run and with `--settings`, both exit the program
@@ -291,7 +291,7 @@ GitUpdater handles files automatically based on the file extension, no extractio
 
 GitUpdater **does not parse version numbers**; it only compares the latest tag string:
 
-* Previous: `v0.24.0-rc.1`, latest: `v0.24.0-rc.1` → skip, the same window shows "Already up to date" with "Settings" and "Close" buttons
+* Previous: `v0.24.0-rc.1`, latest: `v0.24.0-rc.1` → skip, the same window shows "Already up to date" with "Settings", "Reset update" and "Close" buttons
 * Previous: `v0.24.0-rc.1`, latest: `v0.24.0-rc.2` → update
 * Previous: `v0.24.0-rc.1`, latest: `v0.24.0` → update
 
@@ -332,8 +332,9 @@ GitUpdater.exe --force
 6. Read `tag_name`, the release notes (`body`, or `description` on GitLab), and `assets`; when there are no attachments, use the links from the release notes instead. When no release in the list has assets, the error details list every checked release (name, pre-release marker, publish date, link).
 7. Replace `[$ver]` / `[$tag]`, match assets by full file name.
 8. Compare the latest tag with `LastUpdatedVersion` (and verify `LastUpdatedRepo` still matches the configured repository):
-   * Same and no `--force` → the check window shows "Already up to date" (the same window as for an update; the buttons become "Settings" and "Close"):
+   * Same and no `--force` → the check window shows "Already up to date" (the same window as for an update; the buttons become "Settings", "Reset update" and "Close"):
        * "Settings" → open the settings window: "Ok" saves and shows the check window again with a new check; "Cancel" returns to the check window
+       * "Reset update" → delete the last-update records (`LastUpdatedVersion`, `LastUpdatedRepo`, `LastReleaseUrl`, `LastReleaseId`, `LastReleasePublishedAt`), show the check window again and re-check; it is then treated as "a new version is available" and clicking "Yes" downloads it again
        * "Close" → exit
    * Same and with `--force` → continue updating
    * Different → continue

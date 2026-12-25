@@ -106,6 +106,19 @@ Func SaveSettings()
 	LogW('Settings written to: ' & $g_iniFile)
 EndFunc
 
+; Delete the records of the last update (the runtime-state keys of [General]),
+; so the next check treats the software as never updated and offers the latest
+; release for download again. Used by the "Reset update" button of the check
+; window. The user configuration ([Internet] / [Extract] / [Meta]) is kept.
+Func ResetUpdateState()
+	IniDelete($g_iniFile, 'General', 'LastUpdatedVersion')
+	IniDelete($g_iniFile, 'General', 'LastUpdatedRepo')
+	IniDelete($g_iniFile, 'General', 'LastReleaseUrl')
+	IniDelete($g_iniFile, 'General', 'LastReleaseId')
+	IniDelete($g_iniFile, 'General', 'LastReleasePublishedAt')
+	LogW('Update state reset: last-update records deleted from ' & $g_iniFile)
+EndFunc
+
 ; Persist only the download-window network configuration (download proxy +
 ; accelerators). Called when the user clicks Start/Pause in the download
 ; window, so the chosen combination survives a restart.

@@ -20,6 +20,9 @@ Func SetLanguage()
 	$g_tNoButton = T('&No ', '否(&N)')
 	$g_tCloseButton = T('&Close', '关闭(&C)')
 	$g_tSettingsButton = T('&Settings', '修改配置(&S)')
+	; Mnemonic Z: the check window already uses S/R/Y/N/C, and hidden controls
+	; still resolve their mnemonic, so the reset button needs its own letter.
+	$g_tResetButton = T('&Reset', '重置更新(&Z)')
 	$g_tHelpButton = T('&Help', '帮助(&H)')
 	$g_tOpenFolderButton = T('&Open folder', '打开文件夹(&O)')
 	$g_tUpdateButton = T('&Update', '更新(&U)')

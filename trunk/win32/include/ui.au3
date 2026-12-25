@@ -47,9 +47,9 @@ Global $g_checkCurrentLabel = 0
 Global $g_checkVersionCtrl = 0
 Global $g_checkNotesLabel = 0
 Global $g_checkNotesEdit = 0
-Global $g_checkStatusLabel = 0
 Global $g_checkProgress = 0
 Global $g_checkSettingsButton = 0
+Global $g_checkResetButton = 0
 Global $g_checkRetryButton = 0
 Global $g_checkYesButton = 0
 Global $g_checkNoButton = 0
@@ -394,11 +394,10 @@ Func _SetExtractPathTip($ctrl, $mode)
 	EndIf
 EndFunc
 
-; Called by the check routine while the check window is visible, so the user
-; can see which step is running. The network layer keeps pumping GUI messages,
-; which lets the text and the marquee update while a request is in flight.
+; Called by the check routine while the check window is visible, so the
+; running step is recorded in the log. The network layer keeps pumping GUI
+; messages, which lets the marquee update while a request is in flight.
 Func SetCheckStatus($text)
-	If $g_checkStatusLabel <> 0 Then GUICtrlSetData($g_checkStatusLabel, $text)
 	LogW('Check: ' & $text)
 EndFunc
 
@@ -411,15 +410,13 @@ Func ShowCheckBusy()
 	; The title is a status line: status blue in every state (UI_SPEC 2).
 	GUICtrlSetColor($g_checkTitleLabel, 0x0000AA)
 	GUICtrlSetData($g_checkTitleLabel, $g_tCheckingLabel)
-	GUICtrlSetState($g_checkStatusLabel, $GUI_SHOW)
-	GUICtrlSetColor($g_checkStatusLabel, 0x666666)
-	GUICtrlSetData($g_checkStatusLabel, T('Starting the check...', '正在开始检查...'))
 	GUICtrlSetState($g_checkNotesEdit, $GUI_SHOW)
 	GUICtrlSetData($g_checkNotesLabel, T('Release notes', '更新说明') & $g_tColon)
 	GUICtrlSetData($g_checkNotesEdit, '')
 	GUICtrlSetState($g_checkCurrentLabel, $GUI_HIDE)
 	GUICtrlSetState($g_checkVersionCtrl, $GUI_HIDE)
 	GUICtrlSetState($g_checkSettingsButton, $GUI_HIDE)
+	GUICtrlSetState($g_checkResetButton, $GUI_HIDE)
 	GUICtrlSetState($g_checkRetryButton, $GUI_HIDE)
 	GUICtrlSetState($g_checkYesButton, $GUI_HIDE)
 	GUICtrlSetState($g_checkNoButton, $GUI_HIDE)
@@ -459,20 +456,12 @@ Func _AbortCheck()
 	okExit()
 EndFunc
 
-; Status-line text for a finished check: the skip note (releases without
-; downloadable assets) comes first, then the state's own hint.
-Func _CheckStatusHint($hint)
-	If $g_checkSkippedNote = '' Then Return $hint
-	Return $g_checkSkippedNote & @CRLF & $hint
-EndFunc
-
 ; Display the result of a finished check in the window: update available,
 ; already up to date, or the error details with a retry button.
 Func ShowCheckResult($state)
 	$g_checkBusy = False
 	GUICtrlSendMsg($g_checkProgress, $PBM_SETMARQUEE, 0, 0)
 	GUICtrlSetState($g_checkProgress, $GUI_HIDE)
-	GUICtrlSetState($g_checkStatusLabel, $GUI_HIDE)
 	GUICtrlSetState($g_checkSettingsButton, $GUI_SHOW)
 
 	Switch $state
@@ -481,20 +470,21 @@ Func ShowCheckResult($state)
 			GUICtrlSetData($g_checkTitleLabel, $g_tCheckFailedLabel)
 			GUICtrlSetData($g_checkNotesLabel, T('Details', '详细信息') & $g_tColon)
 			GUICtrlSetData($g_checkNotesEdit, PrepareNotes($g_checkDetails))
+			GUICtrlSetState($g_checkResetButton, $GUI_HIDE)
 			GUICtrlSetState($g_checkRetryButton, $GUI_SHOW)
 			GUICtrlSetState($g_checkCloseButton, $GUI_SHOW)
 			GUICtrlSetState($g_checkCloseButton, $GUI_FOCUS)
 		Case 'uptodate'
-			; Status blue like every other state; the hint stays grey.
+			; Status blue like every other state.
 			GUICtrlSetColor($g_checkTitleLabel, 0x0000AA)
 			GUICtrlSetData($g_checkTitleLabel, $g_tUpToDateLabel)
 			GUICtrlSetData($g_checkNotesLabel, T('Release notes', '更新说明') & $g_tColon)
 			GUICtrlSetData($g_checkNotesEdit, PrepareNotes($g_checkReleaseBody))
 			GUICtrlSetData($g_checkVersionCtrl, T('Latest version', '最新版本') & $g_tColon & $g_checkVersionLabel)
 			GUICtrlSetState($g_checkVersionCtrl, $GUI_SHOW)
-			GUICtrlSetColor($g_checkStatusLabel, 0x666666)
-			GUICtrlSetData($g_checkStatusLabel, _CheckStatusHint(T('Repository or asset changed? Redefine the configuration.', '仓库或资源文件有变化？可以修改配置。')))
-			GUICtrlSetState($g_checkStatusLabel, $GUI_SHOW)
+			; "Reset update" is offered only here: it drops the last-update
+			; records so the same release can be downloaded again.
+			GUICtrlSetState($g_checkResetButton, $GUI_SHOW)
 			GUICtrlSetState($g_checkCloseButton, $GUI_SHOW)
 			GUICtrlSetState($g_checkCloseButton, $GUI_FOCUS)
 		Case Else
@@ -506,13 +496,7 @@ Func ShowCheckResult($state)
 			GUICtrlSetData($g_checkVersionCtrl, T('Available: ', '可用版本：') & $g_checkVersionLabel)
 			GUICtrlSetState($g_checkCurrentLabel, $GUI_SHOW)
 			GUICtrlSetState($g_checkVersionCtrl, $GUI_SHOW)
-			; Releases without downloadable assets were skipped: tell the
-			; user which ones, in the grey status line.
-			If $g_checkSkippedNote <> '' Then
-				GUICtrlSetColor($g_checkStatusLabel, 0x666666)
-				GUICtrlSetData($g_checkStatusLabel, $g_checkSkippedNote)
-				GUICtrlSetState($g_checkStatusLabel, $GUI_SHOW)
-			EndIf
+			GUICtrlSetState($g_checkResetButton, $GUI_HIDE)
 			; The Close button is visible while checking; the update prompt
 			; replaces it with Yes/No.
 			GUICtrlSetState($g_checkCloseButton, $GUI_HIDE)
@@ -704,7 +688,9 @@ EndFunc
 ; $checkFunc is called with the window already on screen. It returns 'ok',
 ; 'uptodate' or 'error' and fills the $g_check* result globals that this
 ; window displays.
-; Returns 'yes' (update approved), 'no' (closed/declined) or 'settings'.
+; Returns 'yes' (update approved), 'no' (closed/declined), 'settings'
+; (redefine the configuration) or 'reset' (drop the last-update records and
+; check again).
 ;
 ; -- Layout (520x600, margin 12, content 496) -------------------------------
 ;  12  12  title label (496x20)
@@ -713,10 +699,9 @@ EndFunc
 ;  12  88  available version label (496x20, conditional)
 ;  12 116  release notes label (496x20)
 ;  12 140  release notes edit (496x340)
-;  12 488  status label (496x40, grey/blue)
 ;  12 532  marquee progress (496x18, conditional)
 ;  12 558  settings button (120x30, conditional)
-; 138 558  retry button (120x30, conditional)
+; 138 558  reset / retry button (120x30, conditional)
 ; 262 558  no button (120x30, conditional)
 ; 388 558  yes / close button (120x30, conditional)
 ; ---------------------------------------------------------------------------
@@ -738,18 +723,21 @@ Func ShowCheck($checkFunc)
 	$g_checkNotesLabel = GUICtrlCreateLabel(T('Release notes', '更新说明') & $g_tColon, $g_margin, 116, $g_contentW, 20)
 	; The release notes stay plain text: addresses inside them are not clickable.
 	$g_checkNotesEdit = GUICtrlCreateEdit('', $g_margin, 140, $g_contentW, 340, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_VSCROLL))
-	$g_checkStatusLabel = GUICtrlCreateLabel('', $g_margin, 488, $g_contentW, 40)
 	$g_checkProgress = GUICtrlCreateProgress($g_margin, 532, $g_contentW, 18, $PBS_MARQUEE)
 	$g_checkSettingsButton = GUICtrlCreateButton($g_tSettingsButton, $g_margin, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
 	; The accelerator must differ from "Close" (and from "No"): hidden
 	; controls still resolve their mnemonic, so a shared letter would trigger
 	; the wrong button in the other states.
 	$g_checkRetryButton = GUICtrlCreateButton(T('&Retry', '重试(&R)'), 138, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
+	; "Reset update" shares the retry slot (x=138): the two buttons are never
+	; shown at the same time (retry = error state, reset = up-to-date state).
+	$g_checkResetButton = GUICtrlCreateButton($g_tResetButton, 138, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
 	$g_checkYesButton = GUICtrlCreateButton($g_tYesButton, $g_winW - $g_margin - $g_btnW, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
 	$g_checkNoButton = GUICtrlCreateButton($g_tNoButton, $g_winW - $g_margin - 2 * $g_btnW - 6, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
 	$g_checkCloseButton = GUICtrlCreateButton($g_tCloseButton, $g_winW - $g_margin - $g_btnW, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
 
 	GUICtrlSetTip($g_checkSettingsButton, T('Redefine the configuration, then check for updates again', '修改配置，然后重新检查更新'))
+	GUICtrlSetTip($g_checkResetButton, T('Delete the last-update records and check again, so the latest release is downloaded again', '删除最近一次的更新记录并重新检查，重新下载最新版本'))
 	GUICtrlSetTip($g_checkRetryButton, T('Check the repository again with the current configuration', '用当前配置重新检查仓库'))
 	GUICtrlSetTip($g_checkYesButton, T('Start the update', '开始更新'))
 	GUICtrlSetTip($g_checkNoButton, T('Do not update', '不更新'))
@@ -795,6 +783,11 @@ Func ShowCheck($checkFunc)
 					Case $g_checkSettingsButton
 						_CloseCheckWindow()
 						Return 'settings'
+					Case $g_checkResetButton
+						; The caller deletes the last-update records and shows
+						; the check window again (see Main).
+						_CloseCheckWindow()
+						Return 'reset'
 					Case $g_checkRetryButton
 						ShowCheckBusy()
 						ExitLoop

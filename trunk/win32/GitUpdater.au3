@@ -210,6 +210,7 @@ Global $g_tYesButton = '&Yes'
 Global $g_tNoButton = '&No '
 Global $g_tCloseButton = '&Close'
 Global $g_tSettingsButton = '&Settings'
+Global $g_tResetButton = '&Reset'
 Global $g_tHelpButton = '&Help'
 Global $g_tOpenFolderButton = '&Open folder'
 Global $g_tUpdateButton = '&Update'
@@ -355,15 +356,23 @@ Func Main()
 	; replaces the old order (check everything, then open a window), which
 	; left the user without any window during the network request.
 	$checkResult = ShowCheck('RunUpdateCheck')
-	While $checkResult = 'settings'
-		LogW('Redefining configuration from the update window')
-		If RedefineSettings() = 'ok' Then
-			; Restart with the saved values; the new check window displays the
-			; result for the new configuration.
-			Main()
+	While $checkResult = 'settings' Or $checkResult = 'reset'
+		If $checkResult = 'reset' Then
+			; "Reset update": drop the last-update records so the check below
+			; treats the software as not yet updated and offers the latest
+			; release for download again.
+			LogW('Update state reset by user')
+			ResetUpdateState()
+		Else
+			LogW('Redefining configuration from the update window')
+			If RedefineSettings() = 'ok' Then
+				; Restart with the saved values; the new check window displays the
+				; result for the new configuration.
+				Main()
+			EndIf
+			; Cancel: go back to the check window and check again with the
+			; current configuration.
 		EndIf
-		; Cancel: go back to the check window and check again with the
-		; current configuration.
 		$checkResult = ShowCheck('RunUpdateCheck')
 	WEnd
 	If $checkResult <> 'yes' Then
