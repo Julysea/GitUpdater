@@ -150,7 +150,7 @@ Func ShowLinkMessage($title, $msg)
 	Local $form = GUICreate($title, $g_winW, $g_winH)
 	_ApplyWindowFont($form)
 	_ApplyWindowIcon($form)
-	Local $edit = GUICtrlCreateEdit(StringRegExpReplace($msg, "\r?\n", @CRLF), $g_margin, $g_margin, $g_contentW, 532, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_AUTOHSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_HSCROLL, $WS_VSCROLL))
+	Local $edit = GUICtrlCreateEdit(StringRegExpReplace($msg, "\r?\n", @CRLF), $g_margin, $g_margin, $g_contentW, 532, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_VSCROLL))
 	Local $btnClose = GUICtrlCreateButton($g_tCloseButton, $g_winW - $g_margin - $g_btnW, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
 	Local $message = 0
 
@@ -737,7 +737,7 @@ Func ShowCheck($checkFunc)
 	$g_checkVersionCtrl = GUICtrlCreateLabel('', $g_margin, 88, $g_contentW, 20)
 	$g_checkNotesLabel = GUICtrlCreateLabel(T('Release notes', '更新说明') & $g_tColon, $g_margin, 116, $g_contentW, 20)
 	; The release notes stay plain text: addresses inside them are not clickable.
-	$g_checkNotesEdit = GUICtrlCreateEdit('', $g_margin, 140, $g_contentW, 340, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_AUTOHSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_HSCROLL, $WS_VSCROLL))
+	$g_checkNotesEdit = GUICtrlCreateEdit('', $g_margin, 140, $g_contentW, 340, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_VSCROLL))
 	$g_checkStatusLabel = GUICtrlCreateLabel('', $g_margin, 488, $g_contentW, 40)
 	$g_checkProgress = GUICtrlCreateProgress($g_margin, 532, $g_contentW, 18, $PBS_MARQUEE)
 	$g_checkSettingsButton = GUICtrlCreateButton($g_tSettingsButton, $g_margin, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)

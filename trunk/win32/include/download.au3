@@ -241,7 +241,7 @@ Func DownloadAsset($assetUrl, $assetSize, $tag, $releaseBody, $releaseId = '', $
 	; Changelog.
 	$changelogLabel = GUICtrlCreateLabel($g_tStatusChangelogLabel & $g_tColon, $g_margin, 220, $g_contentW, 20)
 	; The changelog stays plain text: addresses inside it are not clickable.
-	$changelogEdit = GUICtrlCreateEdit($changelogText, $g_margin, 244, $g_contentW, 294, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_AUTOHSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_HSCROLL, $WS_VSCROLL))
+	$changelogEdit = GUICtrlCreateEdit($changelogText, $g_margin, 244, $g_contentW, 294, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_READONLY, $ES_WANTRETURN, $WS_VSCROLL))
 
 	; Buttons (all $g_btnW wide, right edge aligned to the content area).
 	$g_dlOpenFolderButton = GUICtrlCreateButton($g_tOpenFolderButton, 138, $g_winH - $g_margin - $g_btnH, $g_btnW, $g_btnH, $WS_GROUP)
